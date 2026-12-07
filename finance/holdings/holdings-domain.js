@@ -12,6 +12,15 @@
   const fail=(field,message)=>Object.assign(new RangeError(message),{code:"HOLDING_INVALID",field});
 
   function isEtf(code){return /^00/.test(String(code||""));}
+  // Securities transaction tax class. "auto" is only a guess from the code (00xxx → ETF 0.1%);
+  // the owner can pin the real class (e.g. a tax-exempt bond ETF) per holding.
+  const TAX_CATEGORIES=Object.freeze(["auto","stock","etf","exempt"]);
+  function taxRule(code,category="auto",fees=DEFAULT_FEES){
+    const c=TAX_CATEGORIES.includes(category)?category:"auto";
+    const resolved=c==="auto"?(isEtf(code)?"etf":"stock"):c;
+    const rate=resolved==="exempt"?0:resolved==="etf"?fees.etfTaxRate:fees.stockTaxRate;
+    return {category:c,resolved,rate,basis:c==="auto"?"estimated_from_code":"owner_set"};
+  }
 
   function parseDecimal(input,field,label,{max=1e9,digits=4}={}){
     const text=String(input??"").trim().replace(/,/g,"");
@@ -31,7 +40,9 @@
     const avgCost=parseDecimal(input.avgCost,"avgCost","平均成本",{max:1e6,digits:4});
     const name=String(input.name??"").trim().slice(0,40);
     const note=String(input.note??"").trim().slice(0,200);
-    return Object.freeze({code,shares,avgCost,name,note});
+    const taxCategory=input.taxCategory==null||input.taxCategory===""?"auto":String(input.taxCategory);
+    if(!TAX_CATEGORIES.includes(taxCategory))throw fail("taxCategory","證交稅類別不正確。");
+    return Object.freeze({code,shares,avgCost,name,note,taxCategory});
   }
 
   function normalizeFees(input={}){
@@ -42,24 +53,27 @@
   }
 
   // Estimated cost to sell everything now: broker fee (with discount, minimum) + securities transaction tax.
-  function sellCosts(code,shares,price,fees=DEFAULT_FEES){
+  function sellCosts(code,shares,price,fees=DEFAULT_FEES,taxCategory="auto"){
     const gross=shares*price;
     const fee=gross>0?Math.max(fees.minFee,Math.floor(gross*fees.feeRate*fees.feeDiscount)):0;
-    const tax=Math.floor(gross*(isEtf(code)?fees.etfTaxRate:fees.stockTaxRate));
+    const tax=Math.floor(gross*taxRule(code,taxCategory,fees).rate);
     return {fee,tax};
   }
 
   function computeHolding(holding,quote,fees=DEFAULT_FEES){
     const cost=round(holding.shares*holding.avgCost);
-    const base={id:holding.id,code:holding.code,name:quote?.name||holding.name||holding.code,shares:holding.shares,avgCost:holding.avgCost,cost,note:holding.note||"",etf:isEtf(holding.code)};
+    const rule=taxRule(holding.code,holding.taxCategory,fees);
+    const base={id:holding.id,code:holding.code,name:quote?.name||holding.name||holding.code,shares:holding.shares,avgCost:holding.avgCost,cost,note:holding.note||"",etf:rule.resolved==="etf",
+      taxCategory:rule.category,taxClass:rule.resolved,taxBasis:rule.basis};
     if(!quote||!(quote.price>0))return Object.freeze({...base,hasQuote:false});
     const price=quote.price,marketValue=round(holding.shares*price);
-    const {fee,tax}=sellCosts(holding.code,holding.shares,price,fees);
+    const {fee,tax}=sellCosts(holding.code,holding.shares,price,fees,holding.taxCategory);
     const netValue=marketValue-fee-tax,unrealized=round(netValue-cost);
     const prev=quote.prevClose>0?quote.prevClose:null;
     return Object.freeze({...base,hasQuote:true,price,priceSource:quote.priceSource||"last",prevClose:prev,quotedAt:quote.quotedAt||null,market:quote.market||null,
       marketValue,sellFee:fee,sellTax:tax,netValue,unrealized,unrealizedPct:cost>0?round(unrealized/cost*100,2):0,
-      dayChange:prev?round((price-prev)*holding.shares):0,dayChangePct:prev?round((price-prev)/prev*100,2):0});
+      // Without a previous close the day change is unknown, not zero.
+      dayChange:prev?round((price-prev)*holding.shares):null,dayChangePct:prev?round((price-prev)/prev*100,2):null});
   }
 
   function summarize(holdings,quotes={},fees=DEFAULT_FEES){
@@ -68,10 +82,13 @@
     const sum=(list,key)=>round(list.reduce((t,r)=>t+(r[key]||0),0));
     const marketValue=sum(priced,"marketValue"),pricedCost=sum(priced,"cost");
     const withWeight=rows.map(r=>Object.freeze({...r,weight:r.hasQuote&&marketValue>0?round(r.marketValue/marketValue*100,2):null}));
-    const unrealized=sum(priced,"unrealized"),dayChange=sum(priced,"dayChange");
-    const prevValue=marketValue-dayChange;
+    const unrealized=sum(priced,"unrealized");
+    const dayKnown=priced.filter(r=>r.dayChange!=null),dayChange=sum(dayKnown,"dayChange");
+    const prevValue=sum(dayKnown,"marketValue")-dayChange;
+    const missing=rows.filter(r=>!r.hasQuote).map(r=>r.code);
     return Object.freeze({
-      rows:withWeight,count:rows.length,pricedCount:priced.length,missing:rows.filter(r=>!r.hasQuote).map(r=>r.code),
+      rows:withWeight,count:rows.length,pricedCount:priced.length,missing,partial:missing.length>0,
+      dayChangeCount:dayKnown.length,dayChangePartial:dayKnown.length<priced.length,
       totalCost:sum(rows,"cost"),pricedCost,marketValue,netValue:sum(priced,"netValue"),
       unrealized,unrealizedPct:pricedCost>0?round(unrealized/pricedCost*100,2):0,
       dayChange,dayChangePct:prevValue>0?round(dayChange/prevValue*100,2):0
@@ -82,7 +99,9 @@
   function insights(summary){
     const out=[],rows=summary.rows.filter(r=>r.hasQuote);
     if(!summary.count)return out;
-    if(summary.missing.length)out.push({level:"warn",text:`${summary.missing.join("、")} 目前沒有取得報價，未計入市值與損益。`});
+    if(summary.missing.length)out.push({level:"warn",text:`部分估值：${summary.missing.join("、")} 目前沒有取得報價，未計入市值與損益（不是以 0 元計算）。`});
+    const guessed=summary.rows.filter(r=>r.taxBasis==="estimated_from_code"&&r.taxClass==="etf");
+    if(guessed.length)out.push({level:"info",text:`${guessed.map(r=>r.code).join("、")} 的證交稅依代號推定為 ETF 0.1%；若為免稅債券 ETF 或其他類別，請在編輯中指定。`});
     if(!rows.length)return out;
     const top=rows.slice().sort((a,b)=>b.weight-a.weight)[0];
     if(rows.length>1&&top.weight>=40)out.push({level:"info",text:`${top.name}（${top.code}）占持股市值 ${top.weight}%，集中度偏高。`});
@@ -98,10 +117,10 @@
   function aiContext(summary){
     return Object.freeze({
       currency:"TWD",totals:{cost:summary.pricedCost,marketValue:summary.marketValue,unrealized:summary.unrealized,unrealizedPct:summary.unrealizedPct,dayChange:summary.dayChange,dayChangePct:summary.dayChangePct},
-      holdings:summary.rows.filter(r=>r.hasQuote).slice(0,30).map(r=>({code:r.code,name:r.name,etf:r.etf,shares:r.shares,avgCost:r.avgCost,price:r.price,weight:r.weight,unrealized:r.unrealized,unrealizedPct:r.unrealizedPct,dayChangePct:r.dayChangePct})),
+      holdings:summary.rows.filter(r=>r.hasQuote).slice(0,30).map(r=>({code:r.code,name:r.name,etf:r.etf,taxClass:r.taxClass,shares:r.shares,avgCost:r.avgCost,price:r.price,weight:r.weight,unrealized:r.unrealized,unrealizedPct:r.unrealizedPct,dayChangePct:r.dayChangePct})),
       missing:summary.missing
     });
   }
 
-  return Object.freeze({CODE_RE,DEFAULT_FEES,isEtf,validateHolding,normalizeFees,sellCosts,computeHolding,summarize,insights,aiContext});
+  return Object.freeze({CODE_RE,DEFAULT_FEES,TAX_CATEGORIES,isEtf,taxRule,validateHolding,normalizeFees,sellCosts,computeHolding,summarize,insights,aiContext});
 });

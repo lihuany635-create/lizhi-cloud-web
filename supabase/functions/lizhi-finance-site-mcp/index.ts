@@ -59,6 +59,11 @@ Deno.serve(request=>{
     goalWritesEnabled,
     verifyGoalsOwner:()=>verifyGoalsOwnerAccount(
       db,ownerUid,Deno.env.get("LIZHI_FINANCE_SITE_OWNER_EMAIL")||""
+    ),
+    // P2 holdings tools (read-only): fail closed unless explicitly enabled; same live owner check.
+    holdingsToolsEnabled:Deno.env.get("LIZHI_FINANCE_HOLDINGS_MCP_ENABLED")==="true",
+    verifyHoldingsOwner:()=>verifyGoalsOwnerAccount(
+      db,ownerUid,Deno.env.get("LIZHI_FINANCE_SITE_OWNER_EMAIL")||""
     )
   });
 });

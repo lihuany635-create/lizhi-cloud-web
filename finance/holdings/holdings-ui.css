@@ -55,3 +55,11 @@
 .fh-cloud{margin-left:auto;font-size:12px;color:var(--muted,#668078)}
 .fh-cloud.ok{color:#17845f}
 .fh-cloud.error{color:#a3372b}
+/* P1: unowned-data claim offer and two-sided conflict choices. */
+.fh-legacy,.fh-conflicts{border:1px solid rgba(214,164,72,.55);background:rgba(214,164,72,.08)}
+.fh-legacy p,.fh-conflicts p{margin:.35rem 0 .7rem;line-height:1.55}
+.fh-legacy .finance-button,.fh-conflict .finance-button{margin:0 .5rem .4rem 0}
+.fh-conflict{padding:.6rem 0;border-top:1px dashed rgba(127,127,127,.35)}
+.fh-conflict:first-of-type{border-top:0}
+.fh-cloud.conflict{color:#b7791f;font-weight:600}
+.fh-form select{width:100%}

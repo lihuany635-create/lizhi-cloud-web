@@ -49,13 +49,28 @@
     return payload;
   }
 
+  const PER_REQUEST=30;
   async function fetchQuotes(codes){
-    const list=[...new Set(codes)].slice(0,30);
-    if(!list.length)return {quotes:{},missing:[],fetchedAt:new Date().toISOString()};
+    const list=[...new Set(codes)];
+    if(!list.length)return {quotes:{},missing:[],failed:[],fetchedAt:new Date().toISOString()};
     const endpoint=quotesEndpoint();
     const token=endpoint.auth?await accessToken():null;
-    const data=await postJson(endpoint.url,{codes:list},{token,apikey:endpoint.auth?root.LIZHI_SUPABASE_PUBLISHABLE_KEY:null});
-    return {quotes:data.quotes||{},missing:data.missing||[],fetchedAt:data.fetchedAt||new Date().toISOString(),cached:!!data.cached};
+    const out={quotes:{},missing:[],failed:[],fetchedAt:null,cached:true};let lastError=null,ok=0;
+    // The Edge accepts at most 30 codes per call; larger portfolios go in sequential chunks.
+    for(let i=0;i<list.length;i+=PER_REQUEST){
+      const chunk=list.slice(i,i+PER_REQUEST);
+      try{
+        const data=await postJson(endpoint.url,{codes:chunk},{token,apikey:endpoint.auth?root.LIZHI_SUPABASE_PUBLISHABLE_KEY:null});
+        Object.assign(out.quotes,data.quotes||{});out.missing.push(...(data.missing||[]));out.failed.push(...(data.failed||[]));
+        out.fetchedAt=data.fetchedAt||out.fetchedAt;out.cached=out.cached&&!!data.cached;ok++;
+      }catch(error){
+        if(["AUTH_REQUIRED","AUTH_INVALID","USER_NOT_ALLOWED","NOT_CONFIGURED","ORIGIN_NOT_ALLOWED"].includes(error.code))throw error;
+        lastError=error;out.failed.push(...chunk);
+      }
+    }
+    if(!ok)throw lastError;
+    out.fetchedAt=out.fetchedAt||new Date().toISOString();
+    return out;
   }
 
   async function analyze(context,{baseUrl=GATEWAY_URL}={}){

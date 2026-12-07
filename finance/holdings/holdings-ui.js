@@ -26,32 +26,59 @@
   }
   function timeLabel(iso){if(!iso)return "—";const d=new Date(iso);return Number.isNaN(d.getTime())?"—":new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(d);}
 
+  const TAX_LABEL={auto:"自動判斷（00 開頭視為 ETF 0.1%）",stock:"股票 0.3%",etf:"ETF 0.1%",exempt:"免徵（例：適用停徵的債券 ETF）"};
+  const FEES_KEY="feeSettings";
+
   function create({store,quotes,cloud=null,onChange=()=>{},now=()=>new Date()}){
-    const s={loaded:false,loading:false,holdings:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",edit:null,draft:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,
+    const s={loaded:false,loading:false,scope:undefined,holdings:[],unclaimed:[],conflicts:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",
+      edit:null,draft:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,feeMeta:null,
       ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true,cloud:{state:cloud?"idle":"off",message:"",at:null}};
     let timer=null;
     const changed=()=>onChange();
+    async function loadFees(){
+      const meta=await store.getMeta(FEES_KEY,null);
+      s.feeMeta=meta;
+      s.fees=Domain.normalizeFees(meta?{feeDiscount:meta.feeDiscount,minFee:meta.minFee}:{});
+    }
+    // Re-read everything that depends on who is signed in. Called on load, after sync and on auth changes.
+    async function reloadScope(){
+      const scope=await store.scope();
+      if(scope!==s.scope){s.edit=null;s.draft=null;s.deleteId=null;s.ai={state:"idle",summary:"",points:[],error:""};}
+      s.scope=scope;
+      s.holdings=await store.list();
+      s.unclaimed=scope?await store.unclaimed():[];
+      s.conflicts=await store.conflicts();
+      await loadFees();
+      s.autoRefresh=(await store.getMeta("autoRefresh",true))!==false;
+    }
     async function cloudSync(){
       if(!cloud)return;
       s.cloud={...s.cloud,state:"syncing"};changed();
       const result=await cloud.sync();
-      if(result?.ok){s.cloud={state:"ok",message:"",at:result.at};if(result.pulled){s.holdings=await store.list();if(s.holdings.some(h=>!s.quotes[h.code]))void refresh({silent:true});}}
-      else s.cloud={state:result?.code==="HOLDINGS_AUTH_REQUIRED"||result?.code==="HOLDINGS_CLOUD_NOT_ENABLED"?"local":"error",message:result?.code||"",at:s.cloud.at};
+      await reloadScope();
+      if(result?.state==="ok")s.cloud={state:"ok",message:"",at:result.at};
+      else if(result?.state==="conflict")s.cloud={state:"conflict",message:"",at:result.at||s.cloud.at};
+      else s.cloud={state:result?.state==="local"?"local":"error",message:result?.code||result?.errors?.[0]?.code||"",at:s.cloud.at};
+      if(result?.pulled&&s.holdings.some(h=>!s.quotes[h.code]))void refresh({silent:true});
       changed();
     }
 
     async function load(){
       if(s.loading)return;s.loading=true;
       try{
-        s.holdings=await store.list();
         const cached=await store.getMeta("lastQuotes",null);
         if(cached?.quotes){s.quotes=cached.quotes;s.fetchedAt=cached.fetchedAt;}
-        s.fees=Domain.normalizeFees(await store.getMeta("fees",{})||{});
-        s.autoRefresh=(await store.getMeta("autoRefresh",true))!==false;
+        await reloadScope();
         s.loaded=true;
       }catch(error){s.quoteError=error.message||"無法讀取持股資料。";}
       finally{s.loading=false;changed();}
       if(s.holdings.length)void refresh({silent:true});
+      void cloudSync();
+    }
+    // Sign-in, sign-out or account switch: never keep showing the previous owner's holdings.
+    async function authChanged(){
+      if(!s.loaded)return;
+      await reloadScope();changed();
       void cloudSync();
     }
     async function refresh({silent=false}={}){
@@ -59,7 +86,8 @@
       s.quoteState="loading";if(!silent)s.quoteError="";changed();
       try{
         const result=await quotes.fetchQuotes(s.holdings.map(h=>h.code));
-        s.quotes={...s.quotes,...result.quotes};s.fetchedAt=result.fetchedAt;s.quoteState="ok";s.quoteError="";
+        s.quotes={...s.quotes,...result.quotes};s.fetchedAt=result.fetchedAt;s.quoteState="ok";
+        s.quoteError=result.failed?.length?`部分報價暫時取不到：${result.failed.join("、")}`:"";
         await store.setMeta("lastQuotes",{quotes:s.quotes,fetchedAt:s.fetchedAt});
       }catch(error){s.quoteState="error";s.quoteError=error.message||"取得報價失敗。";}
       changed();
@@ -88,8 +116,11 @@
         return;
       }
       if(kind==="fees"){
-        s.fees=Domain.normalizeFees({feeDiscount:Number(data.feeDiscount)/10||1,minFee:data.minFee});
-        await store.setMeta("fees",{...s.fees});changed();
+        const fees=Domain.normalizeFees({feeDiscount:Number(data.feeDiscount)/10||1,minFee:data.minFee});
+        const prev=s.feeMeta||{};
+        await store.setMeta(FEES_KEY,{feeDiscount:fees.feeDiscount,minFee:fees.minFee,version:prev.version||0,dirty:true,conflict:null});
+        await loadFees();changed();
+        void cloudSync();
       }
     }
     async function action(name,id){
@@ -99,6 +130,14 @@
       else if(name==="delete"){s.deleteId=id;}
       else if(name==="delete-cancel"){s.deleteId=null;}
       else if(name==="delete-confirm"){await store.remove(id);s.holdings=await store.list();s.deleteId=null;void cloudSync();}
+      else if(name==="claim-legacy"){await store.claim(s.unclaimed.map(h=>h.id));await reloadScope();changed();return cloudSync();}
+      else if(name==="dismiss-legacy"){s.unclaimed=[];}
+      else if(name==="keep-local"||name==="keep-cloud"){await store.resolveConflict(id,name==="keep-local"?"local":"cloud");await reloadScope();changed();return cloudSync();}
+      else if(name==="fees-keep-local"||name==="fees-keep-cloud"){
+        const m=s.feeMeta,remote=m?.conflict;
+        if(remote)await store.setMeta(FEES_KEY,name==="fees-keep-local"?{...m,version:remote.version,dirty:true,conflict:null}:{...remote,dirty:false,conflict:null});
+        await loadFees();changed();return cloudSync();
+      }
       else if(name==="cloud-sync")return cloudSync();
       else if(name==="refresh")return refresh();
       else if(name==="toggle-auto"){s.autoRefresh=!s.autoRefresh;await store.setMeta("autoRefresh",s.autoRefresh);schedule();}
@@ -115,15 +154,16 @@
     }
 
     function kpis(sum){
-      const items=[["持股市值",twd(sum.marketValue),"",`${sum.pricedCount}／${sum.count} 檔有報價`],
+      const items=[["持股市值",twd(sum.marketValue),"",sum.partial?`部分估值：${sum.pricedCount}／${sum.count} 檔有報價`:`${sum.count} 檔皆有報價`],
         ["投入成本",twd(sum.pricedCost),"","含買進手續費"],
         ["未實現損益",signed(sum.unrealized),tone(sum.unrealized),`${pct(sum.unrealizedPct)}・已扣賣出費稅估算`],
-        ["今日損益",signed(sum.dayChange),tone(sum.dayChange),pct(sum.dayChangePct)]];
+        ["今日損益",sum.dayChangeCount?signed(sum.dayChange):"—",sum.dayChangeCount?tone(sum.dayChange):"",
+          !sum.dayChangeCount?"缺昨收，無法計算":sum.dayChangePartial?`${pct(sum.dayChangePct)}・僅 ${sum.dayChangeCount} 檔有昨收`:pct(sum.dayChangePct)]];
       return `<div class="fh-kpis">${items.map(([label,value,cls,hint])=>`<article class="fh-kpi ${cls}"><small>${label}</small><strong>${value}</strong><span>${esc(hint)}</span></article>`).join("")}</div>`;
     }
     function form(){
       const row=s.edit?.id?s.holdings.find(h=>h.id===s.edit.id):null;
-      const v=s.draft||{code:row?.code||"",shares:row?.shares??"",avgCost:row?.avgCost??"",name:row?.name||"",note:row?.note||""};
+      const v=s.draft||{code:row?.code||"",shares:row?.shares??"",avgCost:row?.avgCost??"",name:row?.name||"",note:row?.note||"",taxCategory:row?.taxCategory||"auto"};
       const err=name=>s.formField===name?`<span class="fh-error">${esc(s.formError)}</span>`:"";
       return `<form class="finance-form-card fh-form" data-holdings-form="holding" novalidate><div class="finance-form-head"><div><span>${row?"編輯持股":"登錄持股"}</span><h2>${esc(row?`${row.name||row.code}`:"新增一檔股票")}</h2></div><button type="button" class="finance-link" data-holdings-action="cancel">取消</button></div>
         <div class="finance-form-grid">
@@ -131,6 +171,7 @@
           <label>持有股數<input name="shares" required inputmode="numeric" placeholder="1000（1 張＝1000 股）" value="${esc(v.shares??"")}">${err("shares")}</label>
           <label>平均成本（每股，含手續費）<input name="avgCost" required inputmode="decimal" placeholder="598.5" value="${esc(v.avgCost??"")}">${err("avgCost")}</label>
           <label>名稱（選填，抓到報價會自動帶入）<input name="name" maxlength="40" value="${esc(v.name??"")}"></label>
+          <label>證交稅類別<select name="taxCategory">${Domain.TAX_CATEGORIES.map(c=>`<option value="${c}" ${(v.taxCategory||"auto")===c?"selected":""}>${esc(TAX_LABEL[c])}</option>`).join("")}</select>${err("taxCategory")}</label>
           <label class="fh-wide">備註（選填，只存本機）<input name="note" maxlength="200" value="${esc(v.note??"")}"></label>
         </div>${s.formError&&!s.formField?`<p class="finance-form-error">${esc(s.formError)}</p>`:""}
         <footer><button type="button" class="finance-button" data-holdings-action="cancel">取消</button><button class="finance-button primary">儲存持股</button></footer></form>`;
@@ -141,9 +182,9 @@
         ${sum.rows.slice().sort((a,b)=>(b.marketValue||0)-(a.marketValue||0)||a.code.localeCompare(b.code)).map(r=>{
           const confirm=s.deleteId===r.id;
           return `<div class="fh-tr" role="row">
-          <span role="cell" class="fh-name"><b>${esc(r.name)}</b><small>${esc(r.code)}${r.etf?" · ETF":""}${r.market==="otc"?" · 上櫃":""}</small></span>
+          <span role="cell" class="fh-name"><b>${esc(r.name)}</b><small>${esc(r.code)}${r.taxClass==="etf"?" · ETF":r.taxClass==="exempt"?" · 免證交稅":""}${r.market==="otc"?" · 上櫃":""}</small></span>
           <span role="cell" data-label="股數／均價">${num(r.shares,0)} 股<small>均 ${num(r.avgCost,4)}</small></span>
-          <span role="cell" data-label="現價" class="${r.hasQuote?tone(r.dayChange):""}">${r.hasQuote?`${num(r.price,2)}<small>${pct(r.dayChangePct)}${r.priceSource!=="last"?` · ${sourceLabel[r.priceSource]||""}`:""}</small>`:`<em>無報價</em>`}</span>
+          <span role="cell" data-label="現價" class="${r.hasQuote&&r.dayChange!=null?tone(r.dayChange):""}">${r.hasQuote?`${num(r.price,2)}<small>${r.dayChangePct==null?"今日 —":pct(r.dayChangePct)}${r.priceSource!=="last"?` · ${sourceLabel[r.priceSource]||""}`:""}</small>`:`<em>無報價</em>`}</span>
           <span role="cell" data-label="市值">${r.hasQuote?twd(r.marketValue):"—"}<small>成本 ${twd(r.cost)}</small></span>
           <span role="cell" data-label="損益" class="${r.hasQuote?tone(r.unrealized):""}">${r.hasQuote?`${signed(r.unrealized)}<small>${pct(r.unrealizedPct)}</small>`:"—"}</span>
           <span role="cell" data-label="權重">${r.weight==null?"—":`${num(r.weight,1)}%<i class="fh-bar" style="--w:${Math.min(100,r.weight)}%"></i>`}</span>
@@ -165,13 +206,26 @@
         <label>手續費折數<input name="feeDiscount" inputmode="decimal" value="${esc(num(f.feeDiscount*10,2))}"><small>例如 6 折填 6，無折扣填 10</small></label>
         <label>最低手續費（元）<input name="minFee" inputmode="numeric" value="${esc(f.minFee)}"></label>
         <button class="finance-button">儲存</button></form>
-        <p class="fh-muted">手續費率 0.1425%；證交稅一般股票 0.3%、代號 00 開頭 ETF 0.1%。未實現損益＝市值 − 賣出手續費 − 證交稅 − 成本，為估算值。</p></details>`;
+        ${s.feeMeta?.conflict?`<div class="fh-conflict" role="alert"><b>手續費設定有衝突</b><p>本機：${num(s.feeMeta.feeDiscount*10,2)} 折、最低 ${s.feeMeta.minFee} 元；雲端：${num(s.feeMeta.conflict.feeDiscount*10,2)} 折、最低 ${s.feeMeta.conflict.minFee} 元。</p><button class="finance-button" data-holdings-action="fees-keep-local">用本機設定</button><button class="finance-button" data-holdings-action="fees-keep-cloud">用雲端設定</button></div>`:""}
+        <p class="fh-muted">手續費率 0.1425%；證交稅依每檔的「證交稅類別」：股票 0.3%、ETF 0.1%、免徵 0%（「自動」只是依代號推定）。未實現損益＝市值 − 賣出手續費 − 證交稅 − 成本，為估算值，實際以券商成交單為準。登入後這組設定會同步到雲端，ChatGPT 持股工具也用同一組設定計算。</p></details>`;
     }
     function cloudBadge(){
-      const c=s.cloud,labels={off:"",idle:"雲端：準備中",syncing:"雲端：同步中…",ok:`雲端：已同步 ${timeLabel(c.at)}`,local:"",error:""};
+      const c=s.cloud,labels={off:"",idle:"雲端：準備中",syncing:"雲端：同步中…",ok:`雲端：已同步 ${timeLabel(c.at)}`,conflict:"雲端：有衝突待你選擇",local:"",error:""};
       const text=c.state==="local"||c.state==="error"?(messages[c.message]||"雲端同步失敗"):labels[c.state];
       if(!text)return "";
       return `<span class="fh-cloud ${c.state}">${esc(text)}${c.state==="error"?` <button class="finance-link" data-holdings-action="cloud-sync">重試</button>`:""}</span>`;
+    }
+    function legacyPanel(){
+      if(!s.scope||!s.unclaimed.length)return "";
+      return `<section class="finance-section fh-legacy" role="region" aria-label="未歸屬持股"><b>這台裝置有 ${s.unclaimed.length} 筆尚未歸屬帳號的持股</b>
+        <p>（${s.unclaimed.map(h=>esc(h.code)).join("、")}）這是登入前或舊版本存在本機的資料。要歸入目前登入的帳號並同步到雲端嗎？不歸入也不會刪除，登出後仍看得到。</p>
+        <button class="finance-button primary" data-holdings-action="claim-legacy">歸入我的帳號</button><button class="finance-button" data-holdings-action="dismiss-legacy">暫不處理</button></section>`;
+    }
+    function conflictPanel(){
+      if(!s.conflicts.length)return "";
+      const show=h=>h?`${esc(h.code)}・${num(h.shares,0)} 股・均 ${num(h.avgCost,4)}${h.deletedAt?"（已刪除）":""}`:"雲端沒有這筆";
+      return `<section class="finance-section fh-conflicts" role="alert"><b>有 ${s.conflicts.length} 筆持股在別的裝置也被修改過</b><p>兩邊的內容都保留著，請選擇要留下哪一個版本：</p>
+        ${s.conflicts.map(h=>`<div class="fh-conflict"><p>本機：${show(h)}<br>雲端：${show(h.conflict.remote)}</p><button class="finance-button" data-holdings-action="keep-local" data-id="${esc(h.id)}">用本機版本</button><button class="finance-button" data-holdings-action="keep-cloud" data-id="${esc(h.id)}">用雲端版本</button></div>`).join("")}</section>`;
     }
     function render(){
       if(!s.loaded)return `<div class="finance-page-head"><div><span>HOLDINGS</span><h2>即時持股</h2></div></div><div class="finance-section"><p>讀取持股中…</p></div>`;
@@ -180,13 +234,14 @@
       const status=s.quoteState==="loading"?"更新報價中…":s.quoteState==="error"?s.quoteError:s.fetchedAt?`成交時間 ${timeLabel(quotedAt)}・更新於 ${timeLabel(s.fetchedAt)}${marketOpen(now())?" · 盤中":" · 非交易時段"}`:"尚未取得報價";
       return `<div class="finance-page-head"><div><span>HOLDINGS · TWSE / TPEx</span><h2>即時持股</h2></div><div class="fh-head-actions"><button class="finance-button" data-holdings-action="refresh" ${s.quoteState==="loading"||!sum.count?"disabled":""}>↻ 更新報價</button><button class="finance-button primary" data-holdings-action="new">＋ 登錄持股</button></div></div>
         <div class="fh-status ${s.quoteState}" role="status"><span>${esc(status)}</span>${cloudBadge()}<button class="finance-link" data-holdings-action="toggle-auto">${s.autoRefresh?"盤中自動更新：開":"盤中自動更新：關"}</button></div>
+        ${legacyPanel()}${conflictPanel()}
         ${s.edit?form():""}
         ${sum.count?kpis(sum):""}
         <section class="finance-section fh-list"><div class="finance-section-head"><div><small>POSITIONS</small><h2>持股明細</h2></div></div>${rows(sum)}</section>
         ${insightCard(sum)}${feeCard()}
-        <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。登入後持股（代號、名稱、股數、成本）會同步到你的私人 Supabase，供 ChatGPT 理財 MCP 唯讀查詢；備註只留在本機。</p>`;
+        <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。登入後持股（代號、名稱、股數、成本）會同步到你的私人 Supabase，供 ChatGPT 理財工具唯讀查詢；備註只留在本機。不同帳號的持股在這台裝置上彼此分開。</p>`;
     }
-    return Object.freeze({render,submit,action,setActive,load,refresh,state:()=>s});
+    return Object.freeze({render,submit,action,setActive,load,refresh,authChanged,state:()=>s});
   }
   return Object.freeze({create,marketOpen});
 });

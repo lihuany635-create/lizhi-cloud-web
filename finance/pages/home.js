@@ -14,7 +14,7 @@ const FinanceHome=(()=>{
   const financeSync=FinanceSync.create({storage:FinanceStorage});
   // Holdings live in their own IndexedDB and sync owner-only to lizhi_finance_holdings (read by the ChatGPT finance MCP); quotes come from the owner-only Edge proxy.
   const holdingsStore=FinanceHoldingsStore.create();
-  const holdings=FinanceHoldingsUi.create({store:holdingsStore,quotes:FinanceHoldingsQuotes,cloud:FinanceHoldingsCloudSync.create({store:holdingsStore}),onChange:()=>{if(ui.view==="holdings")update();}});
+  const holdings=FinanceHoldingsUi.create({store:holdingsStore,quotes:FinanceHoldingsQuotes,cloud:FinanceHoldingsCloudSync.create({store:holdingsStore,settings:FinanceHoldingsCloudSync.createSettingsSync({store:holdingsStore})}),onChange:()=>{if(ui.view==="holdings")update();}});
   // Explicit rollout gate. Never enable before the owner approves the production
   // budgets table, real OAuth/RLS and cross-device acceptance.
   const budgetCloudEnabled=true;
@@ -636,6 +636,11 @@ const FinanceHome=(()=>{
           ui.budget.error="登入身分已變更，預算資料已隱藏。請重新登入或重新載入。";
           if(ui.loaded)update();
         }
+        // Holdings are partitioned per owner on this device: re-scope on every identity change.
+        if(event==="SIGNED_IN"||event==="SIGNED_OUT"||event==="USER_UPDATED"){
+          if(event==="SIGNED_OUT")FinanceBudgetOwner.invalidate();
+          void holdings.authChanged();
+        }
       });
     }
     host.addEventListener("click",event=>{const target=event.target.closest("[data-holdings-action]");if(!target||!target.closest("[data-finance-root]"))return;event.preventDefault();void holdings.action(target.dataset.holdingsAction,target.dataset.id);});
@@ -644,7 +649,8 @@ const FinanceHome=(()=>{
     host.addEventListener("click",event=>{const target=event.target.closest("[data-route]");if(target?.closest("[data-finance-root]"))destroyVoiceController();},true);
     host.addEventListener("click",event=>{const target=event.target.closest("[data-finance-action]");if(!target||!target.closest("[data-finance-root]")||!["host-health","host-pause","host-resume"].includes(target.dataset.financeAction))return;event.preventDefault();event.stopImmediatePropagation();const action=target.dataset.financeAction;if(action==="host-pause")ui.host.instance?.pause();if(action==="host-resume")ui.host.instance?.resume();if(action==="host-health")void ui.host.instance?.health().then(()=>{ui.host.error="";ui.notice="本機 Gateway 健康檢查通過。";update();}).catch(error=>{ui.host.error=ollamaMessage(error);update();});},true);
     host.addEventListener("click",event=>{const target=event.target.closest("[data-finance-action]");if(!target||!target.closest("[data-finance-root]")||!["retry-finance-sync","confirm-ai-transaction"].includes(target.dataset.financeAction))return;event.preventDefault();event.stopImmediatePropagation();if(target.dataset.financeAction==="retry-finance-sync")void syncFinance();else void confirmAiTransaction();},true);
-    host.addEventListener("click",event=>{const target=event.target.closest("[data-finance-view],[data-finance-action]");if(!target||!target.closest("[data-finance-root]"))return;event.preventDefault();event.stopImmediatePropagation();if(target.dataset.financeView){ui.view=target.dataset.financeView;
+    // The page root itself carries data-finance-view (render bookkeeping); only real nav controls switch views.
+    host.addEventListener("click",event=>{const target=event.target.closest("[data-finance-view]:not([data-finance-root]),[data-finance-action]");if(!target||!target.closest("[data-finance-root]"))return;event.preventDefault();event.stopImmediatePropagation();if(target.dataset.financeView){ui.view=target.dataset.financeView;
         if(ui.view==="goals"&&(ui.goals.state!=="synced"||Date.now()-ui.goals.loadedAt>300000))void loadGoals({force:true});ui.budget.deleteId=null;ui.edit=null;ui.draft=null;ui.aiDraftApplied=null;ui.modal=null;update();return;}const action=target.dataset.financeAction,id=target.dataset.id;
       if(action==="goals-refresh"){if(!ui.goals.loading)void loadGoals({force:true});return;}
       if(action==="budget-edit"){
