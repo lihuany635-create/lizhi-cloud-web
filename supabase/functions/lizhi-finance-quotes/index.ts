@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.109.0";
+import {defaultMarketQuotes,normalizeMarketCodes} from "./overseas-quotes.mjs";
 import {handleQuoteRequest} from "./quote-core.mjs";
 
 /**
@@ -27,4 +28,4 @@ async function verifyUser(token:string){
   return {id:data.user.id,allowed};
 }
 
-Deno.serve(request=>handleQuoteRequest(request,{ownerUid,verifyUser,cache}));
+Deno.serve(request=>handleQuoteRequest(request,{ownerUid,verifyUser,cache,normalize:normalizeMarketCodes,fetchMarketQuotes:defaultMarketQuotes}));
