@@ -106,7 +106,7 @@ const respond=(body,status,origin,extra={})=>Response.json(body,{status,headers:
 
 // verifyUser(token) -> {id, allowed} or throws. Access requires the DB allowlist (lizhi_web_is_allowed:
 // owner email, no third-party OAuth client) and, when LIZHI_FINANCE_QUOTES_OWNER_UID is set, that exact UID.
-export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=fetch,cache=new Map(),now=()=>Date.now(),normalize=normalizeCodes,fetchMarketQuotes=null}){
+export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=fetch,cache=new Map(),now=()=>Date.now(),normalize=normalizeCodes,fetchMarketQuotes=/** @type {null | ((codes: string[]) => Promise<{quotes: Record<string, unknown>, missing: string[], failed: string[], fetchedAt: string, source: string}>)} */ (null)}){
   const origin=request.headers.get("origin")||"";
   if(origin&&!ALLOWED_ORIGINS.includes(origin))return respond({ok:false,error:{code:"ORIGIN_NOT_ALLOWED"}},403,"");
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...corsHeaders(origin),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Max-Age":"600"}});
