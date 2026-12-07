@@ -94,7 +94,7 @@
     return Math.max(0,net);
   }
   function calculateTotalAssets(accounts=[],transactions=[]){
-    return accounts.filter(account=>account.includeInAssets!==false).reduce((sum,account)=>sum+calculateAccountBalance(account,transactions),0);
+    return accounts.filter(account=>!account.deletedAt&&account.includeInAssets!==false).reduce((sum,account)=>sum+calculateAccountBalance(account,transactions),0);
   }
   function calculateTotalCreditCardLiabilities(cards=[],transactions=[]){return cards.reduce((sum,card)=>sum+calculateCreditCardOutstanding(card.id,transactions),0);}
   function calculateNetWorth(accounts=[],cards=[],transactions=[]){return calculateTotalAssets(accounts,transactions)-calculateTotalCreditCardLiabilities(cards,transactions);}
@@ -107,6 +107,14 @@
     const holdingAssets=["partial","complete"].includes(status)?valuation.marketValue:null;
     const assets=accountAssets+(holdingAssets??0);
     return Object.freeze({accountAssets,holdingAssets,liabilities,assets,netWorth:assets-liabilities,status});
+  }
+  function calculateAssetBreakdown(accounts=[],transactions=[],holdingValuation={marketValue:0,partial:false}){
+    const accountsByCurrency={};
+    for(const a of accounts.filter(a=>!a.deletedAt&&a.includeInAssets!==false)){
+      const c=a.currency||"TWD";accountsByCurrency[c]=(accountsByCurrency[c]||0)+calculateAccountBalance(a,transactions.filter(t=>!t.deletedAt));
+    }
+    const holdingsTwd=Number.isFinite(holdingValuation.marketValue)?holdingValuation.marketValue:0;
+    return {accountsByCurrency,holdingsTwd,totalTwd:(accountsByCurrency.TWD||0)+holdingsTwd,partial:holdingValuation.partial===true,foreignCurrencies:Object.keys(accountsByCurrency).filter(c=>c!=="TWD")};
   }
   function calculateCreditCardCycle(card,transactions=[],currentDate){
     const today=currentDate||new Date().toISOString().slice(0,10),month=today.slice(0,7),closingDay=Number(card?.closingDay),outstanding=calculateCreditCardOutstanding(card?.id,transactions),purchases=calculateMonthlyCreditCardPurchases(transactions,month,card?.id),payments=calculateMonthlyCreditCardPayments(transactions,month,card?.id);
@@ -130,5 +138,5 @@
     return months.map(month=>({month,income:calculateMonthlyIncome(transactions,month),expense:calculateMonthlyExpense(transactions,month),balance:calculateMonthlyBalance(transactions,month)}));
   }
 
-  return Object.freeze({TRANSACTION_TYPES,ACCOUNT_TYPES,CATEGORY_TYPES,isValidDate,validateTransaction,calculateAccountBalance,calculateMonthlyIncome,calculateMonthlyExpense,calculateMonthlyCreditCardPurchases,calculateMonthlyCreditCardPayments,calculateMonthlyBalance,calculateCreditCardOutstanding,calculateTotalAssets,calculateTotalCreditCardLiabilities,calculateNetWorth,calculateAssetOverview,calculateCreditCardCycle,filterTransactionsByDateRange,summarizeExpensesByCategory,summarizeMonthlyTrend});
+  return Object.freeze({TRANSACTION_TYPES,ACCOUNT_TYPES,CATEGORY_TYPES,isValidDate,validateTransaction,calculateAccountBalance,calculateMonthlyIncome,calculateMonthlyExpense,calculateMonthlyCreditCardPurchases,calculateMonthlyCreditCardPayments,calculateMonthlyBalance,calculateCreditCardOutstanding,calculateTotalAssets,calculateTotalCreditCardLiabilities,calculateNetWorth,calculateAssetOverview,calculateAssetBreakdown,calculateCreditCardCycle,filterTransactionsByDateRange,summarizeExpensesByCategory,summarizeMonthlyTrend});
 });

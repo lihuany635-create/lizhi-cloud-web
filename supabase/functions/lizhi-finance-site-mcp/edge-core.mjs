@@ -1,3 +1,5 @@
+import {FINANCE_ACCOUNT_TOOLS,validateFinanceAccount} from "./finance-account-contract.mjs";
+import {executeFinanceAccount} from "./finance-account-edge.mjs";
 import {FINANCE_HOLDING_WRITE_TOOLS,validateFinanceHoldingWrite} from "./finance-holdings-write-contract.mjs";
 import {executeFinanceHoldingWrite} from "./finance-holdings-write-edge.mjs";
 import {FINANCE_SITE_TOOLS,validateFinanceSiteTool,FINANCE_UI_SITE_TOOLS,validateFinanceUiTool,FINANCE_CLOUD_TOOLS,validateFinanceCloudTool} from "./site-contract.mjs";
@@ -142,10 +144,11 @@ function calculate(name,args,b) {
  *  goalToolsEnabled?:boolean,goalWritesEnabled?:boolean,
  *  verifyGoalsOwner?:(()=>Promise<boolean>|boolean)|null,
  *  holdingsToolsEnabled?:boolean,holdingsWritesEnabled?:boolean,verifyHoldingsOwner?:(()=>Promise<boolean>|boolean)|null,
+ *  accountToolsEnabled?:boolean,accountWritesEnabled?:boolean,verifyAccountsOwner?:(()=>Promise<boolean>|boolean)|null,
  *  fetchQuotesImpl?:Function}} options
  */
 export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBearer=equal,goalToolsEnabled=false,goalWritesEnabled=false,verifyGoalsOwner=null,
-  holdingsToolsEnabled=false,holdingsWritesEnabled=false,verifyHoldingsOwner=null,fetchQuotesImpl=undefined}) {
+  holdingsToolsEnabled=false,holdingsWritesEnabled=false,verifyHoldingsOwner=null,fetchQuotesImpl=undefined,accountToolsEnabled=false,accountWritesEnabled=false,verifyAccountsOwner=null}) {
   if(req.headers.has("origin"))return json({error:"BROWSER_ORIGIN_NOT_ALLOWED"},403);
   if(req.method!=="POST")return json({error:"POST_ONLY"},405);
   if(!HEX.test(token||"")||!UUID.test(ownerUid||"")||!db?.from)
@@ -165,10 +168,19 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
   if(frame.method==="initialize")return rpc(requestId,{protocolVersion:"2025-06-18",
     capabilities:{tools:{listChanged:false}},serverInfo:{name:"lizhi-finance-private-site",version:"0.1.0"}});
   if(frame.method==="ping")return rpc(requestId,{});
-  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[])]});
+  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[]),...(accountToolsEnabled===true?FINANCE_ACCOUNT_TOOLS:[])]});
   if(frame.method!=="tools/call")return err(requestId,-32601,"Method unavailable");
   const p=frame.params;
   if(!obj(p)||typeof p.name!=="string")return err(requestId,-32602,"Invalid tool call");
+  if(FINANCE_ACCOUNT_TOOLS.some(t=>t.name===p.name)){
+    if(accountToolsEnabled!==true)return fail(requestId,"ACCOUNTS_NOT_CONNECTED");
+    let owner=false;try{owner=typeof verifyAccountsOwner==="function"&&await verifyAccountsOwner()===true}catch{}
+    if(!owner)return fail(requestId,"ACCOUNTS_OWNER_NOT_AUTHORIZED");
+    if(p.name!=="finance_account_list"&&accountWritesEnabled!==true)return fail(requestId,"ACCOUNTS_WRITES_DISABLED");
+    const v=validateFinanceAccount(p.name,p.arguments??{});if(!v.ok)return fail(requestId,v.code);
+    try{return success(requestId,await executeFinanceAccount({db,owner:ownerUid},p.name,v.args))}
+    catch(e){const code=String(e?.code||"");return fail(requestId,/^ACCOUNTS_[A-Z_]+$/.test(code)?code:"ACCOUNTS_DEPENDENCY_UNAVAILABLE")}
+  }
   if(GOALS_CANDIDATE_MCP.some(t=>t.name===p.name)){
     // The original private Site must authenticate the owner; the Edge separately
     // verifies the configured owner's currently active Auth account on every

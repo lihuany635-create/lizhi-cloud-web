@@ -71,7 +71,23 @@
     if(error?.name==="ConstraintError")return new FinanceStorageError("DUPLICATE_ID",`識別值已存在：${context.id||""}`,context,error);
     return new FinanceStorageError("DATABASE_OPERATION_FAILED",error?.message||"資料庫操作失敗",context,error);
   }
+  // The original ledger is one local database. Bind it to its verified cloud owner;
+  // switching accounts must not reuse another owner's transactions with common IDs.
+  async function ledgerBinding(owner=null){
+    const db=await openFinanceDb();
+    try{
+      const tx=db.transaction("settings",owner?"readwrite":"readonly"),store=tx.objectStore("settings"),row=await getRecord(store,"financeLedgerOwner");
+      const current=globalThis.LizhiAuth?.user?.id||null;
+      if(row?.value&&row.value!==current)throw new FinanceStorageError("FINANCE_LEDGER_OWNER_MISMATCH","此裝置帳本屬於另一登入者，已停止讀取及同步。");
+      if(owner){
+        if(owner!==current)throw new FinanceStorageError("FINANCE_LEDGER_OWNER_MISMATCH","帳本本人驗證不符。");
+        if(!row)await requestResult(store.put({key:"financeLedgerOwner",value:owner,updatedAt:now()}));
+      }
+      await transactionDone(tx);return row?.value||owner;
+    }finally{db.close()}
+  }
   async function withStore(storeName,mode,operation){
+    if(SYNC_STORE_NAMES.includes(storeName))await ledgerBinding();
     const db=await openFinanceDb();
     try{const tx=db.transaction(storeName,mode),result=await operation(tx.objectStore(storeName),tx);await transactionDone(tx);return result;}
     catch(error){throw translateError(error,{store:storeName});}finally{db.close();}
@@ -104,7 +120,23 @@
   function normalizeCategory(row){requireText(row.name,"name");if(!Domain.CATEGORY_TYPES.includes(row.type))throw new FinanceStorageError("VALIDATION_FAILED","未知分類類型",{field:"type"});return {...row,name:row.name.trim(),system:row.system===true,archived:row.archived===true};}
   function normalizeBackground(row){requireText(row.name,"name");if(row.imageBlob!==undefined&&typeof Blob!=="undefined"&&!(row.imageBlob instanceof Blob))throw new FinanceStorageError("VALIDATION_FAILED","imageBlob 必須是 Blob",{field:"imageBlob"});if(row.imageBlob&&row.imageBlob.size>10*1024*1024)throw new FinanceStorageError("VALIDATION_FAILED","背景圖片不可超過 10 MB",{field:"imageBlob"});if(row.imageBlob&&!['image/png','image/jpeg','image/webp'].includes(row.imageBlob.type))throw new FinanceStorageError("VALIDATION_FAILED","背景只支援 PNG、JPG、JPEG 或 WEBP",{field:"imageBlob"});return {...row,source:"user",active:row.active===true};}
 
-  const accounts=entityRepository("accounts",normalizeAccount);
+  const accountScope=()=>globalThis.LizhiAuth?.user?.id||null;
+  const accountVisible=row=>Boolean(row)&&(row.accountOwner||null)===accountScope();
+  const baseAccounts=entityRepository("accounts",normalizeAccount);
+  const accountEdit=record=>({...record,version:record.version??0,accountDirty:true,accountRequestId:id(),accountOwner:record.accountOwner||globalThis.LizhiAuth?.user?.id||null});
+  const accounts=Object.freeze({...baseAccounts,
+    get:async key=>{const row=await baseAccounts.get(key);return accountVisible(row)?row:null;},
+    list:async options=>(await baseAccounts.list(options)).filter(accountVisible),
+    create:async input=>{if(accountScope())await ledgerBinding(accountScope());return baseAccounts.create(accountEdit({...input,version:0}));},
+    update:async(key,changes)=>{
+      const current=await baseAccounts.get(key);
+      if(!accountVisible(current))throw new FinanceStorageError("NOT_FOUND","找不到本人帳戶");
+      if(current.deletedAt)throw new FinanceStorageError("ACCOUNTS_DELETED","已刪除帳戶不可修改");
+      if(changes.initialBalance!==undefined&&changes.initialBalance!==current.initialBalance)throw new FinanceStorageError("ACCOUNTS_BALANCE_IMMUTABLE","建立後不可覆寫初始餘額");
+      return baseAccounts.update(key,accountEdit({...changes,version:current.version??0,accountOwner:current.accountOwner}));
+    },
+    archive:key=>accounts.update(key,{archived:true})
+  });
   const baseCreditCards=entityRepository("creditCards",normalizeCard);
   const creditCards=Object.freeze({...baseCreditCards,create:async input=>{if(input.linkedPaymentAccountId&&!await getFrom("accounts",input.linkedPaymentAccountId))throw new FinanceStorageError("INVALID_ACCOUNT_REFERENCE","找不到信用卡付款帳戶",{field:"linkedPaymentAccountId"});return baseCreditCards.create(input);},update:async(key,changes)=>{if(changes.linkedPaymentAccountId&&!await getFrom("accounts",changes.linkedPaymentAccountId))throw new FinanceStorageError("INVALID_ACCOUNT_REFERENCE","找不到信用卡付款帳戶",{field:"linkedPaymentAccountId"});return baseCreditCards.update(key,changes);}});
   const categories=entityRepository("categories",normalizeCategory);
@@ -120,6 +152,7 @@
   const backgrounds=Object.freeze({...baseBackgrounds,setActive:setActiveBackground,clearActive:()=>setActiveBackground(null),delete:deleteBackground});
 
   async function saveTransaction(input,existingId=null,{upsert=false,preserveTimestamps=false}={}){
+    await ledgerBinding();
     const db=await openFinanceDb();
     try{
       const tx=db.transaction(["transactions","accounts","creditCards","categories"],"readwrite"),store=tx.objectStore("transactions");
@@ -139,9 +172,9 @@
       const categoryRow=record.categoryId?await getRecord(tx.objectStore("categories"),record.categoryId):null;
       const result=Domain.validateTransaction(record,{accounts:accountRows.filter(Boolean),creditCards:cardRow?[cardRow]:[],categories:categoryRow?[categoryRow]:[]});
       if(!result.valid)throw new FinanceStorageError(result.errors[0].code,result.errors[0].message,{errors:result.errors});
-      for(const field of ["accountId","fromAccountId","toAccountId"]){const row=record[field]?accountRows[accountIds.indexOf(record[field])]:null;if(row?.archived&&(!current||current[field]!==record[field]))throw new FinanceStorageError("ARCHIVED_REFERENCE","已封存帳戶不可用於新交易",{field});}
-      if(cardRow?.archived&&(!current||current.creditCardId!==record.creditCardId))throw new FinanceStorageError("ARCHIVED_REFERENCE","已封存信用卡不可用於新交易",{field:"creditCardId"});
-      if(categoryRow?.archived&&(!current||current.categoryId!==record.categoryId))throw new FinanceStorageError("ARCHIVED_REFERENCE","已封存分類不可用於新交易",{field:"categoryId"});
+      for(const field of ["accountId","fromAccountId","toAccountId"]){const row=record[field]?accountRows[accountIds.indexOf(record[field])]:null;if(!preserveTimestamps&&(row?.archived||row?.deletedAt)&&(!current||current[field]!==record[field]))throw new FinanceStorageError("ARCHIVED_REFERENCE","已封存帳戶不可用於新交易",{field});}
+      if(!preserveTimestamps&&cardRow?.archived&&(!current||current.creditCardId!==record.creditCardId))throw new FinanceStorageError("ARCHIVED_REFERENCE","已封存信用卡不可用於新交易",{field:"creditCardId"});
+      if(!preserveTimestamps&&categoryRow?.archived&&(!current||current.categoryId!==record.categoryId))throw new FinanceStorageError("ARCHIVED_REFERENCE","已封存分類不可用於新交易",{field:"categoryId"});
       if(record.type==="income"&&record.refundOfTransactionId){
         const original=await getRecord(store,record.refundOfTransactionId);
         if(!original||original.deletedAt||
@@ -175,20 +208,33 @@
   const settings=Object.freeze({get:key=>getFrom("settings",key),list:()=>listStore("settings"),set:(key,value)=>{requireText(key,"key");return putTo("settings",{key,value,updatedAt:now()});}});
 
   function syncStoreName(kind){if(!SYNC_STORE_NAMES.includes(kind))throw new FinanceStorageError("INVALID_SYNC_KIND","不支援的 Finance sync 類型",{kind});return kind;}
-  async function putSynced(kind,input){
+  async function putSynced(kind,input,{expectedRequestId=null}={}){
     const storeName=syncStoreName(kind),record={...input};requireText(record.id,"id");
     if(storeName==="transactions")return saveTransaction(record,record.id,{upsert:true,preserveTimestamps:true});
     const normalized=storeName==="accounts"?normalizeAccount(record):storeName==="creditCards"?normalizeCard(record):normalizeCategory(record);
+    if(storeName==="accounts"){
+      await ledgerBinding();
+      const db=await openFinanceDb();
+      try{
+        const tx=db.transaction(["accounts","settings"],"readwrite"),store=tx.objectStore("accounts"),current=await getRecord(store,record.id);
+        if(current?.accountDirty&&current.accountRequestId!==expectedRequestId){
+          const key="account-conflict:"+(current.accountOwner||"unclaimed")+":"+record.id;
+          await requestResult(tx.objectStore("settings").put({key,value:{local:current,remote:normalized,at:Date.now()},updatedAt:now()}));
+        }
+        await requestResult(store.put(normalized));await transactionDone(tx);return normalized;
+      }finally{db.close()}
+    }
     return putTo(storeName,normalized);
   }
   async function transactionReferencesPresent(record){
     if(record.deletedAt)return true;
     const required={income:[["accounts",record.accountId],["categories",record.categoryId]],expense:[["accounts",record.accountId],["categories",record.categoryId]],transfer:[["accounts",record.fromAccountId],["accounts",record.toAccountId]],credit_card_purchase:[["creditCards",record.creditCardId],["categories",record.categoryId]],credit_card_payment:[["accounts",record.fromAccountId||record.accountId],["creditCards",record.creditCardId]]}[record.type]||[];
-    const rows=await Promise.all(required.map(([store,key])=>key?getFrom(store,key):null));return rows.length===required.length&&rows.every(row=>row&&!row.deletedAt);
+    const rows=await Promise.all(required.map(([store,key])=>key?getFrom(store,key):null));return rows.length===required.length&&rows.every(Boolean);
   }
-  const sync=Object.freeze({kinds:SYNC_STORE_NAMES,list:kind=>listStore(syncStoreName(kind),{includeDeleted:true}),get:(kind,key)=>getFrom(syncStoreName(kind),key),put:putSynced,referencesPresent:transactionReferencesPresent});
+  const sync=Object.freeze({bindOwner:ledgerBinding,kinds:SYNC_STORE_NAMES,list:async kind=>{const rows=await listStore(syncStoreName(kind),{includeDeleted:true});return kind==="accounts"?rows.filter(accountVisible):rows;},get:(kind,key)=>getFrom(syncStoreName(kind),key),put:putSynced,referencesPresent:transactionReferencesPresent});
 
   async function exportBackup(exportedAt){
+    await ledgerBinding();
     if(!Backup)throw new FinanceStorageError("BACKUP_UNAVAILABLE","FinanceBackup 尚未載入");
     const db=await openFinanceDb();
     try{

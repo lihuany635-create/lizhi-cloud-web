@@ -10,9 +10,9 @@
   "./ai-center/ai-center.js?v=1"
  ],
  "finance": [
-  "./finance/domain/finance-domain.js?v=32",
+  "./finance/domain/finance-domain.js?v=33",
   "./finance/domain/backup.js?v=32",
-  "./finance/storage/finance-db.js?v=47",
+  "./finance/storage/finance-db.js?v=48",
   "./finance/ui-model.js?v=31",
   "./finance/domain/finance-transaction-template.js?v=1",
   "./finance/parsers/finance-amount-parser.js?v=2",
@@ -47,8 +47,8 @@
   "./finance/advanced-voice/finance-session-context.js?v=1",
   "./finance/advanced-voice/finance-ledger-query.js?v=1",
   "./finance/advanced-voice/finance-review-basket.js?v=1",
-  "./finance/sync/finance-sync-store.js?v=1",
-  "./finance/sync/finance-sync.js?v=2",
+  "./finance/sync/finance-sync-store.js?v=2",
+  "./finance/sync/finance-sync.js?v=3",
   "./finance/budget/budget-domain.js?v=2",
   "./finance/budget/budget-owner.js?v=1",
   "./finance/budget/budget-local-store.js?v=2",
@@ -64,7 +64,7 @@
   "./finance/goals/p3-goals-ui.js?v=1",
   "./finance/goals/p5-goals-ui.js?v=2",
   "./finance/goals/p6-browser-client.js?v=1",
-  "./finance/pages/home.js?v=77"
+  "./finance/pages/home.js?v=78"
  ],
  "knowledge": [
   "./knowledge/domain/knowledge-model.js?v=16",
