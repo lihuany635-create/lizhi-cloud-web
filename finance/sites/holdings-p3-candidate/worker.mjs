@@ -376,13 +376,13 @@ export const {FINANCE_HOLDINGS_TOOLS,validateFinanceHoldingsTool}=(()=>{
 // P2 CANDIDATE: two READ-ONLY holdings tools appended to the existing private Finance Site.
 // No owner/user id in any schema (the Edge uses its fixed, verified owner). No writes, no trading.
 const object=(props={},required=[])=>({type:"object",properties:props,required,additionalProperties:false});
-const CODE="^[0-9]{4,6}[A-Za-z]?$";
+const CODE="^(?:[0-9]{4,6}[A-Za-z]?|[Uu][Ss]:[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$";
 const FINANCE_HOLDINGS_TOOLS=Object.freeze([
   {name:"finance_holdings",
-    description:"Read the owner's Taiwan stock holdings synced from 立之理財管家 with live TWSE quotes: market value, estimated sell fee/tax (owner's saved fee settings and per-holding tax class), unrealized P/L, today's change and weights. Holdings without a quote are listed with price=null and excluded from totals (never valued at 0); check quote_coverage and partial_valuation. Read-only; not investment advice.",
+    description:"Read the owner's Taiwan and U.S. stock holdings synced from 立之理財管家 with live TWSE quotes: market value, estimated sell fee/tax (owner's saved fee settings and per-holding tax class), unrealized P/L, today's change and weights. Holdings without a quote are listed with price=null and excluded from totals (never valued at 0); check quote_coverage and partial_valuation. Read-only; not investment advice.",
     inputSchema:object(),annotations:{readOnlyHint:true,openWorldHint:true}},
   {name:"finance_stock_quotes",
-    description:"Look up live TWSE/TPEx quotes for 1-10 Taiwan stock or ETF codes (e.g. 2330, 0050, 00679B). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
+    description:"Look up live TWSE/TPEx quotes for 1-10 Taiwan or U.S. symbols (e.g. 2330, 0050, US:AAPL). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
     inputSchema:object({codes:{type:"array",minItems:1,maxItems:10,uniqueItems:true,items:{type:"string",pattern:CODE}}},["codes"]),
     annotations:{readOnlyHint:true,openWorldHint:true}}
 ]);
@@ -406,13 +406,13 @@ return {FINANCE_HOLDINGS_TOOLS,validateFinanceHoldingsTool};
 export const {FINANCE_HOLDING_WRITE_TOOLS,validateFinanceHoldingWrite}=(()=>{
 // Candidate only; owner is supplied exclusively by the authenticated server.
 const object=(properties,required)=>({type:"object",properties,required,additionalProperties:false});
-const fields={code:{type:"string",pattern:"^[0-9]{4,6}[A-Za-z]?$"},name:{type:"string",maxLength:40},
+const fields={code:{type:"string",pattern:"^(?:[0-9]{4,6}[A-Za-z]?|[Uu][Ss]:[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$"},name:{type:"string",maxLength:40},
  shares:{type:"integer",minimum:1,maximum:1000000000},avg_cost:{type:"number",exclusiveMinimum:0,maximum:1000000,multipleOf:0.0001},
  tax_category:{type:"string",enum:["auto","stock","etf","exempt"]}};
 const request_id={type:"string",format:"uuid"},holding_id={type:"string",minLength:1,maxLength:160};
 const expected_version={type:"integer",minimum:1,maximum:9007199254740990};
 const FINANCE_HOLDING_WRITE_TOOLS=Object.freeze([
- {name:"finance_holding_create",description:"Register one holding only on the owner's explicit instruction. This does not buy shares or debit the ledger. Use a unique request_id; reuse it only to resolve an uncertain receipt. No private notes accepted.",inputSchema:object({request_id,...fields},["request_id","code","shares","avg_cost","tax_category"]),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
+ {name:"finance_holding_create",description:"Register one holding (U.S. symbols use US:AAPL with USD cost and auto tax class) only on the owner's explicit instruction. This does not buy shares or debit the ledger. Use a unique request_id; reuse it only to resolve an uncertain receipt. No private notes accepted.",inputSchema:object({request_id,...fields},["request_id","code","shares","avg_cost","tax_category"]),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
  {name:"finance_holding_update",description:"Edit specified holding fields only on explicit owner instruction. First read finance_holdings for holding_id and version. CAS rejects stale versions. No bank, trading, ledger or private-note changes.",inputSchema:object({request_id,holding_id,expected_version,fields:{...object(fields,[]),minProperties:1}},["request_id","holding_id","expected_version","fields"]),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
  {name:"finance_holding_delete",description:"Soft-delete only the exact holding identified by the owner. First read finance_holdings and match the owner's intended holding to its unique ID and version; clarify if ambiguous. No hard deletion, sale or ledger entry. No extra Passkey required.",inputSchema:object({request_id,holding_id,expected_version},["request_id","holding_id","expected_version"]),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true}}
 ]);
@@ -424,7 +424,7 @@ function normalizeFields(value){
  if(!only(value,Object.keys(fields))||!Object.keys(value).length)return null;
  const out={};
  for(const [k,v] of Object.entries(value)){
-  if(k==="code"){if(typeof v!=="string"||!/^[0-9]{4,6}[A-Za-z]?$/.test(v))return null;out[k]=v.toUpperCase();}
+  if(k==="code"){if(typeof v!=="string"||!/^(?:[0-9]{4,6}[A-Za-z]?|[Uu][Ss]:[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$/.test(v))return null;out[k]=v.toUpperCase();}
   if(k==="name"){if(typeof v!=="string"||v.length>40||/[\x00-\x1f]/.test(v))return null;out[k]=v;}
   if(k==="shares"){if(!Number.isSafeInteger(v)||v<1||v>1000000000)return null;out[k]=v;}
   if(k==="avg_cost"){if(typeof v!=="number"||!Number.isFinite(v)||v<=0||v>1000000||Number(v.toFixed(4))!==v)return null;out[k]=v;}
@@ -449,6 +449,24 @@ function validateFinanceHoldingWrite(name,args){
 
 return {FINANCE_HOLDING_WRITE_TOOLS,validateFinanceHoldingWrite};
 })();
+
+// Owner identity and quotes come from the server. No external valuation numbers accepted.
+export const US_VALUATION_TOOL=Object.freeze({
+ name:"finance_us_valuation_refresh",
+ description:"Only when the owner explicitly asks to refresh and save U.S. valuation: use finance_holdings to identify the exact US: holding and its version, then call once per specified holding. Fetch the latest available stock quote and USD/TWD, save only the reference valuation, and verify readback. Never changes shares, cost, ledger or funds. Missing data leaves the previous valuation untouched. A read-only question never authorizes this tool.",
+ inputSchema:{type:"object",properties:{
+   holding_id:{type:"string",minLength:1,maxLength:160},
+   expected_version:{type:"integer",minimum:1,maximum:9007199254740990}
+ },required:["holding_id","expected_version"],additionalProperties:false},
+ annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:false}
+});
+export function validateUsValuation(args){
+ if(!args||typeof args!=="object"||Array.isArray(args)||Object.keys(args).length!==2
+  ||typeof args.holding_id!=="string"||!args.holding_id.trim()||args.holding_id.length>160||/[\x00-\x1f]/.test(args.holding_id)
+  ||!Number.isSafeInteger(args.expected_version)||args.expected_version<1||args.expected_version>9007199254740990)
+  return {ok:false,code:"VALUATION_INVALID_ARGS"};
+ return {ok:true,args:{holding_id:args.holding_id,expected_version:args.expected_version}};
+}
 
 const H={"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"};
 const jr=(id,result,status=200)=>Response.json({jsonrpc:"2.0",id,result},{status,headers:H});
@@ -476,11 +494,12 @@ export async function handleMcp(request,env={},fetchImpl=fetch,timeoutMs=12000) 
   // Discovery reveals static metadata only. All protected calls verify identity.
   if(f.method==="server/discover")return jr(id,{supportedVersions:["2026-07-28"],capabilities:{tools:{}}});
   if(f.method==="initialize")return jr(id,{protocolVersion:"2026-07-28",capabilities:{tools:{}},serverInfo:{name:"lizhi-finance-private-site",version:"3.1.0-holdings-candidate"}});
-  if(f.method==="tools/list")return jr(id,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...GOALS_P5_TOOLS,...FINANCE_HOLDINGS_TOOLS,...FINANCE_HOLDING_WRITE_TOOLS]});
+  if(f.method==="tools/list")return jr(id,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...GOALS_P5_TOOLS,...FINANCE_HOLDINGS_TOOLS,...FINANCE_HOLDING_WRITE_TOOLS,...(env.SITE_FINANCE_US_VALUATION_ENABLED==="true"?[US_VALUATION_TOOL]:[])]});
   if(f.method==="ping")return jr(id,{});
   if(f.method==="notifications/initialized")return new Response(null,{status:202,headers:H});
   if(f.method!=="tools/call")return er(id,-32601,"METHOD_UNAVAILABLE");
-  const check=FINANCE_HOLDING_WRITE_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceHoldingWrite(f.params.name,f.params.arguments??{}):FINANCE_HOLDINGS_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceHoldingsTool(f.params.name,f.params.arguments??{}):GOALS_P5_TOOLS.some(t=>t.name===f.params?.name)?validateGoalsP5(f.params.name,f.params.arguments??{}):FINANCE_BUDGET_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceBudgetTool(f.params.name,f.params.arguments??{}):FINANCE_CLOUD_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceCloudTool(f.params.name,f.params.arguments??{}):validateFinanceSiteTool(f.params?.name,f.params?.arguments??{});
+  if(f.params?.name===US_VALUATION_TOOL.name&&env.SITE_FINANCE_US_VALUATION_ENABLED!=="true")return failure(id,"VALUATION_WRITES_DISABLED");
+  const check=f.params?.name===US_VALUATION_TOOL.name?validateUsValuation(f.params.arguments??{}):FINANCE_HOLDING_WRITE_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceHoldingWrite(f.params.name,f.params.arguments??{}):FINANCE_HOLDINGS_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceHoldingsTool(f.params.name,f.params.arguments??{}):GOALS_P5_TOOLS.some(t=>t.name===f.params?.name)?validateGoalsP5(f.params.name,f.params.arguments??{}):FINANCE_BUDGET_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceBudgetTool(f.params.name,f.params.arguments??{}):FINANCE_CLOUD_TOOLS.some(t=>t.name===f.params?.name)?validateFinanceCloudTool(f.params.name,f.params.arguments??{}):validateFinanceSiteTool(f.params?.name,f.params?.arguments??{});
   if(!check.ok)return failure(id,check.code);
   const req=new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify(f)});
   let networkCode="FINANCE_EDGE_NETWORK_ERROR";

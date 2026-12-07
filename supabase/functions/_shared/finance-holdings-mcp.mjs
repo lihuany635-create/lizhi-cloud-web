@@ -1,9 +1,9 @@
 // Read-only holdings tools shared by the ChatGPT finance MCPs (OAuth plugin and private Site).
 // Owner-scoped reads only (every query filters the verified owner); no writes, no trading.
 import {summarize,normalizeFees,DEFAULT_FEES} from "./finance-holdings-math.mjs";
-import {fetchQuotes,normalizeCodes} from "../lizhi-finance-quotes/quote-core.mjs";
+import {defaultMarketQuotes,normalizeMarketCodes,HOLDING_CODE} from "../lizhi-finance-quotes/overseas-quotes.mjs";
 
-const CODE_RE=/^[0-9]{4,6}[A-Z]?$/;
+const CODE_RE=HOLDING_CODE;
 const MAX_ROWS=200;
 const TAX=new Set(["auto","stock","etf","exempt"]);
 export const HOLDINGS_NOTICE="報價來自臺灣證券交易所基本市況報導（公開資訊，可能延遲數秒）。未實現損益已扣除估算的賣出手續費（0.1425% × 本人設定折數，最低手續費依設定）與證交稅（依每檔證交稅類別；「自動」為依代號推定）。估算值不等於實際成交費用，僅供記錄參考，不構成投資建議。";
@@ -39,7 +39,23 @@ export async function readOwnerFees(admin,uid){
   return {fees:normalizeFees({feeDiscount:Number(data.fee_discount),minFee:Number(data.min_fee)}),source:"owner_settings",version:Number(data.version)};
 }
 
-export async function holdingsReport({admin,uid,fetchQuotesImpl=fetchQuotes}){
+async function savedUsQuotes(admin,uid,holdings){
+  if(!holdings.some(h=>h.code.startsWith("US:")))return {};
+  const rows=await admin.from("lizhi_finance_us_valuations").select("user_id,holding_id,holding_version,code,price_usd,usd_twd,stock_as_of,fx_as_of,provider,saved_at")
+    .eq("user_id",uid).order("holding_id",{ascending:true}).limit(MAX_ROWS);
+  if(rows.error){
+    if(missingTable(rows.error))return {}; // Backward-compatible v0.1 candidate / migration not present.
+    throw new Error("HOLDINGS_CLOUD_READ_FAILED");
+  }
+  if(!Array.isArray(rows.data)||rows.data.some(r=>r?.user_id!==uid))throw new Error("HOLDINGS_CLOUD_READ_FAILED");
+  const byId=new Map(holdings.map(h=>[h.id,h]));
+  return Object.fromEntries(rows.data.filter(r=>{
+    const h=byId.get(r.holding_id);
+    return h?.code===r.code&&h.code.startsWith("US:")&&h.version===Number(r.holding_version)&&r.provider==="twelve-data";
+  }).map(r=>["holding:"+r.holding_id,{code:r.code,currency:"USD",price:Number(r.price_usd),quotedAt:r.stock_as_of,
+    savedAt:r.saved_at,fx:{pair:"USD/TWD",rate:Number(r.usd_twd),at:r.fx_as_of,source:r.provider}}]));
+}
+export async function holdingsReport({admin,uid,fetchQuotesImpl=defaultMarketQuotes}){
   const holdings=await readOwnerHoldings(admin,uid);
   const latest=holdings.reduce((t,h)=>!t||h.updatedAt>t?h.updatedAt:t,null);
   if(!holdings.length)return {holdings:[],totals:null,quote_status:"no_holdings",latest_holding_updated_at:null,notice:"雲端沒有持股紀錄（可能尚未在理財管家登錄或同步）。"};
@@ -48,25 +64,30 @@ export async function holdingsReport({admin,uid,fetchQuotesImpl=fetchQuotes}){
   let quotes={},failed=[],quoteStatus="ok",fetchedAt=null;
   try{const result=await fetchQuotesImpl(codes);quotes=result.quotes||{};failed=result.failed||[];fetchedAt=result.fetchedAt;}
   catch{quoteStatus="unavailable";failed=codes;}
-  const s=summarize(holdings,quotes,fees);
-  if(quoteStatus==="ok"&&s.partial)quoteStatus="partial";
+  const saved=await savedUsQuotes(admin,uid,holdings);
+  const s=summarize(holdings,{...quotes,...saved},fees);
+  if(s.pricedCount===s.count)quoteStatus="ok";
+  else if(quoteStatus==="ok"||s.pricedCount>0)quoteStatus="partial";
+  const hasUS=holdings.some(h=>h.code.startsWith("US:")),nonePriced=hasUS&&!s.pricedCount;
+  const fxMissing=[...new Set(s.rows.filter(r=>r.missingReason==="usd_twd_missing").map(r=>r.code))];
   return {
     holdings:s.rows.sort((a,b)=>(b.marketValue||0)-(a.marketValue||0)).map(r=>({id:r.id,version:holdings.find(h=>h.id===r.id)?.version??null,registered_name:holdings.find(h=>h.id===r.id)?.name??"",tax_category:r.taxCategory,code:r.code,name:r.name,etf:r.etf,tax_class:r.taxClass,tax_basis:r.taxBasis,shares:r.shares,avg_cost:r.avgCost,cost:r.cost,
+      ...(r.currency==="USD"?{currency:"USD",exchange:r.exchange??null,summary_currency:"TWD",valuation_saved_at:r.savedAt??null,native_cost:r.nativeCost,native_market_value:r.nativeMarketValue??null,native_unrealized:r.nativeUnrealized??null,usd_twd:r.fx??null}:{}),
       ...(r.hasQuote?{price:r.price,price_source:r.priceSource,prev_close:r.prevClose,market:r.market,quoted_at:r.quotedAt,market_value:r.marketValue,est_sell_fee:r.sellFee,est_sell_tax:r.sellTax,
-        unrealized:r.unrealized,unrealized_pct:r.unrealizedPct,day_change:r.dayChange,day_change_pct:r.dayChangePct,weight_pct:r.weight}:{price:null,quote_missing_reason:failed.includes(r.code)?"quote_service_failed":"not_found"})})),
-    totals:{count:s.count,priced_count:s.pricedCount,cost:s.pricedCost,market_value:s.marketValue,unrealized:s.unrealized,unrealized_pct:s.unrealizedPct,
+        unrealized:r.unrealized,unrealized_pct:r.unrealizedPct,day_change:r.dayChange,day_change_pct:r.dayChangePct,weight_pct:r.weight}:{price:r.currency==="USD"?r.price??null:null,quote_missing_reason:r.missingReason??(failed.includes(r.code)?"quote_service_failed":"not_found")})})),
+    totals:{count:s.count,priced_count:s.pricedCount,cost:nonePriced?null:s.pricedCost,market_value:nonePriced?null:s.marketValue,unrealized:nonePriced?null:s.unrealized,unrealized_pct:nonePriced?null:s.unrealizedPct,
       day_change:s.dayChangeCount?s.dayChange:null,day_change_pct:s.dayChangeCount?s.dayChangePct:null,day_change_count:s.dayChangeCount,
       partial_valuation:s.partial,missing_quotes:s.missing},
-    quote_coverage:{requested:codes.length,priced:codes.length-new Set(s.missing).size,failed,not_found:s.missing.filter(c=>!failed.includes(c))},
+    quote_coverage:{requested:codes.length,priced:codes.length-new Set(s.missing).size,failed,not_found:s.missing.filter(c=>!failed.includes(c)&&!fxMissing.includes(c)),...(fxMissing.length?{missing_fx:fxMissing}:{})},
     fees:{fee_rate:fees.feeRate,fee_discount:fees.feeDiscount,min_fee:fees.minFee,source:feeSource},
-    quote_status:quoteStatus,quotes_fetched_at:fetchedAt,latest_holding_updated_at:latest,currency:"TWD",notice:HOLDINGS_NOTICE
+    quote_status:quoteStatus,quotes_fetched_at:fetchedAt,latest_holding_updated_at:latest,currency:"TWD",notice:HOLDINGS_NOTICE+(hasUS?" 美股金額以 USD/TWD 參考匯率估算；不扣美股賣出費稅，不是歷史匯兌損益。":"")
   };
 }
 
-export async function quotesReport(codes,{fetchQuotesImpl=fetchQuotes}={}){
-  const list=normalizeCodes(codes);
+export async function quotesReport(codes,{fetchQuotesImpl=defaultMarketQuotes}={}){
+  const list=normalizeMarketCodes(codes);
   if(list.length>10)throw new Error("TOO_MANY_CODES");
   const result=await fetchQuotesImpl(list);
-  return {quotes:list.filter(c=>result.quotes[c]).map(c=>result.quotes[c]),missing:result.missing,failed:result.failed||[],fetched_at:result.fetchedAt,source:"twse-mis",
-    notice:"臺灣證券交易所公開即時報價，可能延遲數秒；非交易時段為最後成交或昨收。不構成投資建議。"};
+  return {quotes:list.filter(c=>result.quotes[c]).map(c=>result.quotes[c]),missing:result.missing,failed:result.failed||[],fetched_at:result.fetchedAt,source:list.some(c=>c.startsWith("US:"))?"mixed-market":"twse-mis",
+    notice:list.some(c=>c.startsWith("US:"))?"美股與美元兌台幣使用 Twelve Data 參考報價，可能延遲；成交與換匯實際價格以券商為準。不構成投資建議。":"臺灣證券交易所公開即時報價，可能延遲數秒；非交易時段為最後成交或昨收。不構成投資建議。"};
 }

@@ -10,8 +10,11 @@ on:
       - 'supabase/functions/_shared/finance-holdings-*.mjs'
       - 'supabase/functions/lizhi-finance-quotes/**'
       - 'supabase/functions/lizhi-finance-site-mcp/**'
-      - 'supabase/migrations/20261207120000_lizhi_finance_holdings.sql'
+      - 'supabase/migrations/*lizhi_finance*holdings*.sql'
       - 'tests/finance-holdings*.test.mjs'
+      - 'tests/finance-us-holdings.test.mjs'
+      - 'tests/finance-us-valuation-trigger.test.mjs'
+      - 'supabase/migrations/*lizhi_finance_us_valuation*.sql'
       - 'tests/finance-site-mcp.test.mjs'
       - 'tests/helpers/fake-holdings-cloud.mjs'
       - '.github/workflows/finance-holdings-checks.yml'
@@ -34,7 +37,7 @@ jobs:
         with:
           node-version: '22'
       - name: Holdings, quotes and Site MCP unit/contract tests
-        run: node --test tests/finance-asset-overview.test.mjs tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
+        run: node --test tests/finance-us-valuation-trigger.test.mjs tests/finance-us-holdings.test.mjs tests/finance-asset-overview.test.mjs tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
 
       - name: Install pinned disposable PostgreSQL engine for MCP/browser integration
         run: npm install --prefix "$RUNNER_TEMP/holdings-pg" @electric-sql/pglite@0.6.2 --ignore-scripts
@@ -97,6 +100,7 @@ jobs:
           fi
       - name: Isolated P1-P3 upgrade, receipts, CAS, RLS, tombstones and parallel replay
         run: |
-          psql -h 127.0.0.1 -U postgres -d finance_holdings_disposable -v ON_ERROR_STOP=1 -f finance/holdings/verification/p3-isolated-verify.sql | tee "$RUNNER_TEMP/holdings.log"
+          psql -h 127.0.0.1 -U postgres -d finance_holdings_disposable -v ON_ERROR_STOP=1 -f finance/holdings/verification/us-isolated-verify.sql | tee "$RUNNER_TEMP/holdings.log"
           grep -q HOLDINGS_P3_ISOLATED_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
+          grep -q HOLDINGS_US_ISOLATED_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
           bash finance/holdings/verification/p3-concurrent.sh

@@ -1,3 +1,5 @@
+import {US_VALUATION_TOOL,validateUsValuation} from "./finance-us-valuation-contract.mjs";
+import {executeUsValuation} from "./finance-us-valuation-edge.mjs";
 import {FINANCE_HOLDING_WRITE_TOOLS,validateFinanceHoldingWrite} from "./finance-holdings-write-contract.mjs";
 import {executeFinanceHoldingWrite} from "./finance-holdings-write-edge.mjs";
 import {FINANCE_SITE_TOOLS,validateFinanceSiteTool,FINANCE_UI_SITE_TOOLS,validateFinanceUiTool,FINANCE_CLOUD_TOOLS,validateFinanceCloudTool} from "./site-contract.mjs";
@@ -142,10 +144,10 @@ function calculate(name,args,b) {
  *  goalToolsEnabled?:boolean,goalWritesEnabled?:boolean,
  *  verifyGoalsOwner?:(()=>Promise<boolean>|boolean)|null,
  *  holdingsToolsEnabled?:boolean,holdingsWritesEnabled?:boolean,verifyHoldingsOwner?:(()=>Promise<boolean>|boolean)|null,
- *  fetchQuotesImpl?:Function}} options
+ *  valuationWritesEnabled?:boolean,fetchValuationMarket?:Function,fetchQuotesImpl?:Function}} options
  */
 export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBearer=equal,goalToolsEnabled=false,goalWritesEnabled=false,verifyGoalsOwner=null,
-  holdingsToolsEnabled=false,holdingsWritesEnabled=false,verifyHoldingsOwner=null,fetchQuotesImpl=undefined}) {
+  holdingsToolsEnabled=false,holdingsWritesEnabled=false,verifyHoldingsOwner=null,fetchQuotesImpl=undefined,valuationWritesEnabled=false,fetchValuationMarket=undefined}) {
   if(req.headers.has("origin"))return json({error:"BROWSER_ORIGIN_NOT_ALLOWED"},403);
   if(req.method!=="POST")return json({error:"POST_ONLY"},405);
   if(!HEX.test(token||"")||!UUID.test(ownerUid||"")||!db?.from)
@@ -165,7 +167,7 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
   if(frame.method==="initialize")return rpc(requestId,{protocolVersion:"2025-06-18",
     capabilities:{tools:{listChanged:false}},serverInfo:{name:"lizhi-finance-private-site",version:"0.1.0"}});
   if(frame.method==="ping")return rpc(requestId,{});
-  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[])]});
+  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[]),...(holdingsToolsEnabled===true&&valuationWritesEnabled===true?[US_VALUATION_TOOL]:[])]});
   if(frame.method!=="tools/call")return err(requestId,-32601,"Method unavailable");
   const p=frame.params;
   if(!obj(p)||typeof p.name!=="string")return err(requestId,-32602,"Invalid tool call");
@@ -199,6 +201,16 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
       ]);
       return fail(requestId,allowed.has(String(error?.code))?String(error.code):"GOALS_DEPENDENCY_UNAVAILABLE");
     }
+  }
+  if(p.name===US_VALUATION_TOOL.name){
+    if(holdingsToolsEnabled!==true||valuationWritesEnabled!==true)return fail(requestId,"VALUATION_WRITES_DISABLED");
+    let active=false;
+    try{active=typeof verifyHoldingsOwner==="function"&&await verifyHoldingsOwner()===true;}catch{}
+    if(!active)return fail(requestId,"HOLDINGS_OWNER_NOT_AUTHORIZED");
+    const parsed=validateUsValuation(p.arguments??{});
+    if(!parsed.ok)return fail(requestId,parsed.code);
+    try{return success(requestId,await executeUsValuation({db,owner:ownerUid,fetchMarket:fetchValuationMarket},parsed.args));}
+    catch(error){const code=String(error?.code||"");return fail(requestId,/^VALUATION_[A-Z_]+$/.test(code)?code:"VALUATION_DEPENDENCY_UNAVAILABLE");}
   }
   if([...FINANCE_HOLDINGS_TOOLS,...FINANCE_HOLDING_WRITE_TOOLS].some(t=>t.name===p.name)){
     // P2 candidate, read-only. Disabled unless the deployment flag is set; like Goals, the Edge
