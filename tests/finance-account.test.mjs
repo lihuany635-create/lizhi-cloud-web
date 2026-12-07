@@ -43,8 +43,8 @@ test('readback failure and uncertain transport never claim a successful account 
 test('asset overview separates currencies, excludes deleted/opt-out, adds priced holdings once, never guesses duplicates',()=>{
  const accounts=[{id:'cash',initialBalance:100,currency:'TWD'},{id:'manual',name:'ETF',initialBalance:210999,currency:'TWD',includeInAssets:false},{id:'gone',initialBalance:500,deletedAt:'now'},{id:'usd',initialBalance:20,currency:'USD'}];
  const tx=[{type:'income',accountId:'cash',amount:10},{type:'expense',accountId:'cash',amount:7,deletedAt:'now'}];
- assert.deepEqual(Domain.calculateAssetOverview(accounts,tx,{marketValue:200000,partial:false}),{accountsByCurrency:{TWD:110,USD:20},holdingsTwd:200000,totalTwd:200110,partial:false,foreignCurrencies:['USD']});
- const included=structuredClone(accounts);included[1].includeInAssets=true;assert.equal(Domain.calculateAssetOverview(included,tx,{marketValue:200000}).totalTwd,411109);
+ assert.deepEqual(Domain.calculateAssetBreakdown(accounts,tx,{marketValue:200000,partial:false}),{accountsByCurrency:{TWD:110,USD:20},holdingsTwd:200000,totalTwd:200110,partial:false,foreignCurrencies:['USD']});
+ const included=structuredClone(accounts);included[1].includeInAssets=true;assert.equal(Domain.calculateAssetBreakdown(included,tx,{marketValue:200000}).totalTwd,411109);
 });
 
 test('readback rejects absent or malformed versions instead of claiming success',async()=>{
@@ -53,4 +53,13 @@ test('readback rejects absent or malformed versions instead of claiming success'
   const db={rpc:async name=>name.endsWith('_write')?{data:{request_id:rid,action:'delete',status:'applied',account:{id:'x',version:2}}}:{data:[{id:'x',version,state:'deleted',balance:0}]}};
   await assert.rejects(()=>executeFinanceAccount({db,owner:uid},'finance_account_delete',args),e=>e.code==='ACCOUNTS_READBACK_FAILED');
  }
+});
+
+test('identity change clears cached ledger and private input before another owner can render it',async()=>{
+ const fs=await import('node:fs'),vm=await import('node:vm');const source=fs.readFileSync(new URL('../finance/pages/home.js',import.meta.url),'utf8');
+ const start=source.indexOf('  function hideFinanceLedger(){'),end=source.indexOf('  let budgetOwnerListenerInstalled',start);
+ const ui={accounts:[{name:'A private'}],cards:[{}],categories:[{}],transactions:[{amount:999}],edit:{},draft:{},aiDraftApplied:{},modal:{},importPreview:{},ai:{input:'private',result:{},validation:{},phase3:{},committed:{},dryRun:{}},ruleMemory:{rules:[{}]},notice:'private'};
+ const ctx={ui};vm.runInNewContext('let financeIdentityEpoch=0;'+source.slice(start,end)+';hideFinanceLedger()',ctx);
+ assert.equal(ui.financeHidden,true);assert.equal(ui.accounts.length,0);assert.equal(ui.transactions.length,0);assert.equal(ui.draft,null);assert.equal(ui.ai.input,'');assert.equal(ui.modal,null);
+ assert.match(source,/if\(identityEpoch!==financeIdentityEpoch\)throw new Error\("FINANCE_IDENTITY_CHANGED"\)/);
 });

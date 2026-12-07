@@ -80,7 +80,7 @@ begin
     when t.payload->>'type'='expense' and t.payload->>'accountId'=a.id then -(t.payload->>'amount')::numeric
     when t.payload->>'type'='transfer' and t.payload->>'fromAccountId'=a.id then -(t.payload->>'amount')::numeric
     when t.payload->>'type'='transfer' and t.payload->>'toAccountId'=a.id then (t.payload->>'amount')::numeric
-    when t.payload->>'type'='credit_card_payment' and coalesce(t.payload->>'fromAccountId',t.payload->>'accountId')=a.id then -(t.payload->>'amount')::numeric else 0 end),0)
+    when t.payload->>'type'='credit_card_payment' and a.id in(t.payload->>'fromAccountId',t.payload->>'accountId') then -(t.payload->>'amount')::numeric else 0 end),0)
     from public.lizhi_finance_records t where t.user_id=p_owner and t.kind='transactions' and t.deleted_at is null and coalesce(t.payload->>'deletedAt','')='') as balance,
    jsonb_build_object(
     'transactions',(select count(*) from public.lizhi_finance_records t where t.user_id=p_owner and t.kind='transactions' and a.id in(t.payload->>'accountId',t.payload->>'fromAccountId',t.payload->>'toAccountId')),

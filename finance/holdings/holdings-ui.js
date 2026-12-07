@@ -33,7 +33,7 @@
     const s={loaded:false,loading:false,scope:undefined,holdings:[],unclaimed:[],conflicts:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",
       edit:null,draft:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,feeMeta:null,
       ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true,cloud:{state:cloud?"idle":"off",message:"",at:null}};
-    let timer=null,syncTimer=null,syncBusy=false;
+    let timer=null,syncTimer=null,syncBusy=false,scopeRead=0;
     const changed=()=>onChange();
     async function loadFees(){
       const meta=await store.getMeta(FEES_KEY,null);
@@ -42,14 +42,16 @@
     }
     // Re-read everything that depends on who is signed in. Called on load, after sync and on auth changes.
     async function reloadScope(){
-      const scope=await store.scope();
+      const read=++scopeRead,scope=await store.scope();
+      const rows=await store.list(),unclaimed=scope?await store.unclaimed():[],conflicts=await store.conflicts();
+      const meta=await store.getMeta(FEES_KEY,null),auto=(await store.getMeta("autoRefresh",true))!==false;
+      const verifiedScope=await store.scope();
+      if(read!==scopeRead||verifiedScope!==scope)return false;
       if(scope!==s.scope){s.edit=null;s.draft=null;s.deleteId=null;s.ai={state:"idle",summary:"",points:[],error:""};}
-      s.scope=scope;
-      s.holdings=await store.list();
-      s.unclaimed=scope?await store.unclaimed():[];
-      s.conflicts=await store.conflicts();
-      await loadFees();
-      s.autoRefresh=(await store.getMeta("autoRefresh",true))!==false;
+      s.scope=scope;s.holdings=rows;s.unclaimed=unclaimed;s.conflicts=conflicts;
+      s.feeMeta=meta;s.fees=Domain.normalizeFees(meta?{feeDiscount:meta.feeDiscount,minFee:meta.minFee}:{});
+      s.autoRefresh=auto;
+      return true;
     }
     async function cloudSync(quiet=false){
       if(!cloud||syncBusy)return;syncBusy=true;
@@ -57,7 +59,7 @@
       try{
       if(!quiet){s.cloud={...s.cloud,state:"syncing"};changed();}
       const result=await cloud.sync();
-      await reloadScope();
+      if(!await reloadScope())return;
       if(result?.state==="ok")s.cloud={state:"ok",message:"",at:result.at};
       else if(result?.state==="conflict")s.cloud={state:"conflict",message:"",at:result.at||s.cloud.at};
       else s.cloud={state:result?.state==="local"?"local":"error",message:result?.code||result?.errors?.[0]?.code||"",at:s.cloud.at};
@@ -71,8 +73,7 @@
       try{
         const cached=await store.getMeta("lastQuotes",null);
         if(cached?.quotes){s.quotes=cached.quotes;s.fetchedAt=cached.fetchedAt;}
-        await reloadScope();
-        s.loaded=true;
+        if(await reloadScope())s.loaded=true;
       }catch(error){s.quoteError=error.message||"無法讀取持股資料。";}
       finally{s.loading=false;changed();}
       if(s.holdings.length)void refresh({silent:true});
@@ -80,16 +81,23 @@
     }
     // Sign-in, sign-out or account switch: never keep showing the previous owner's holdings.
     async function authChanged(){
-      if(!s.loaded)return;
-      await reloadScope();changed();
-      void cloudSync();
+      ++scopeRead;
+      s.loaded=false;s.scope=undefined;s.holdings=[];s.unclaimed=[];s.conflicts=[];
+      s.edit=null;s.draft=null;s.deleteId=null;s.ai={state:"idle",summary:"",points:[],error:""};
+      s.cloud={state:cloud?"idle":"off",message:"",at:null};changed();
+      if(!s.active)return;
+      try{if(await reloadScope()){s.loaded=true;changed();void refresh({silent:true});void cloudSync();}}
+      catch(error){s.quoteError=error.message||"無法讀取持股資料。";changed();}
     }
     async function refresh({silent=false}={}){
       if(!s.holdings.length||s.quoteState==="loading")return;
       s.quoteState="loading";if(!silent)s.quoteError="";changed();
       try{
-        const result=await quotes.fetchQuotes(s.holdings.map(h=>h.code));
-        s.quotes={...s.quotes,...result.quotes};s.fetchedAt=result.fetchedAt;s.quoteState="ok";
+        const codes=s.holdings.map(h=>h.code),result=await quotes.fetchQuotes(codes);
+        // Keep the last known quote only for failed lookups, not for a confirmed missing quote.
+        const failed=new Set(result.failed||[]),next={...s.quotes};
+        for(const code of codes){if(!failed.has(code))delete next[code];}
+        s.quotes={...next,...result.quotes};s.fetchedAt=result.fetchedAt;s.quoteState="ok";
         s.quoteError=result.failed?.length?`部分報價暫時取不到：${result.failed.join("、")}`:"";
         await store.setMeta("lastQuotes",{quotes:s.quotes,fetchedAt:s.fetchedAt});
       }catch(error){s.quoteState="error";s.quoteError=error.message||"取得報價失敗。";}
@@ -246,7 +254,7 @@
         ${insightCard(sum)}${feeCard()}
         <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。登入後持股（代號、名稱、股數、成本）會同步到你的私人 Supabase，供本人授權的 ChatGPT 理財工具查詢與更新（持股寫入功能啟用後）；備註只留在本機。不同帳號的持股在這台裝置上彼此分開。</p>`;
     }
-    return Object.freeze({render,submit,action,setActive,load,refresh,authChanged,state:()=>s});
+    return Object.freeze({render,submit,action,setActive,load,refresh,authChanged,assetValuation:()=>s.loaded?summary():null,state:()=>s});
   }
   return Object.freeze({create,marketOpen});
 });

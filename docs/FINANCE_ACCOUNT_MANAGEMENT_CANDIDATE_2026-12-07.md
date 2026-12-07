@@ -29,7 +29,7 @@
 
 ## 開發證據更新
 - 正式只讀盤點：原 Edge ACTIVE v23，取回原19檔備份來源；records 欄位、現有 account payload 欄位、三張 Goals 關聯欄位均實際核對，無讀取明細或金鑰。
-- 本機完整 Node 回歸：799/799、0 skip（包含真正 PGlite PostgreSQL、fake-indexeddb）；原20 Schema與26 Worker完全一致。後續精確SHA的CI以PR結果為準。
+- 本機完整 Node 回歸：804/804、0 skip（包含真正 PGlite PostgreSQL、fake-indexeddb）；原20 Schema與26 Worker完全一致。後續精確SHA的CI以PR結果為準。
 - 全帳本持久owner binding：避免切換登入者後把相同 cash ID 的不同使用者交易混算；原資料保留。舊未歸屬帳戶登入後隔離，以本人雲端快照接管同ID，不自動上傳來源不明帳戶。
 - Browser RPC 綁定已驗證 JWT 的 session_id，寫入切帳時拒絕；查詢及讀回以真實 user_id 篩選、重核身份，不能把其他帳號資料改標成本人。
 - 空白裝置可拉回已刪帳戶的歷史交易；同步讀回與新建交易分開驗證，新增仍拒絕已封存／刪除帳戶。
@@ -47,10 +47,13 @@ Edge新增兩個帳戶模組，原入口原地追加路由，保留原Owner Auth
 ## 核准後部署順序（本次未執行）
 1. 核對精確候選SHA/CI/審查結果，備份原Edge v23、Site v9與正式帳本/預算/持股摘要；登記監控。維護窗口暫停帳戶修改並通知舊裝置重新整理。
 2. 在原專案套用本候選SQL一次，核對服務權限、RLS不變與無資料改動；原P1/P2/P3/P5/持股遷移不得重跑。以CLI產生正式migration歷史檔後登記，不直接把候選SQL當已部署。
-3. 發布相容網頁資產（domain32/db48/sync-store2/sync3/home77、loader13、SW177），原Edge追加兩模組，帳戶MCP=true、writes=false。切換窗口內新網頁遇到缺RPC須維持失敗，不回退舊盲目upsert。
+3. 發布相容網頁資產（domain33/db48/sync-store2/sync3/home78、loader14、SW178），原Edge追加兩模組，帳戶MCP=true、writes=false。切換窗口內新網頁遇到缺RPC須維持失敗，不回退舊盲目upsert。
 4. 原Site原地私人發布下一版，確認本人、/mcp、26工具及原20回歸。只唯讀/無效參數探針，不寫虛構正式帳戶。
 5. 驗證正式本人與權限、再依核准範圍開帳戶writes=true；實際帳戶異動另須本人明確指令。本次需求不是刪ETF指令。
 6. 前後摘要及用量登記讀回；真實手機/第二帳號/撤權不具設備時標NOT_TESTED。
 
 ## 回退細節
 先關閉帳戶兩旗標，原20工具仍可使用；回原Edge v23／Site v9，不清除收據、版本或tombstone。網頁保留相容CAS版（不可回舊盲目upsert）；錯誤時允許唯讀，保留未同步本機紀錄。禁止drop account guards或硬刪以「修復」同步。資料復原僅透過本人指令、expected_version與restore RPC。關閉功能不會刪除任何資料。
+
+## 上游整合
+PR125已由其他流程合併至main e42c75f，本候選保留其持股scope／即時總覽刷新與原calculateAssetOverview API；另外以calculateAssetBreakdown分幣別。原四項估值測試不變，本次總回歸804/804。資產相關快取再升版至domain33/home78/loader14/SW178，避免與PR125重用同URL版本。Draft PR126，禁止自動正式發布。

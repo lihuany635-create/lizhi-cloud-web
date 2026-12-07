@@ -10,7 +10,7 @@
   "./ai-center/ai-center.js?v=1"
  ],
  "finance": [
-  "./finance/domain/finance-domain.js?v=32",
+  "./finance/domain/finance-domain.js?v=33",
   "./finance/domain/backup.js?v=32",
   "./finance/storage/finance-db.js?v=48",
   "./finance/ui-model.js?v=31",
@@ -60,11 +60,11 @@
   "./finance/holdings/holdings-store.js?v=3",
   "./finance/holdings/holdings-cloud-sync.js?v=3",
   "./finance/holdings/holdings-quotes.js?v=4",
-  "./finance/holdings/holdings-ui.js?v=7",
+  "./finance/holdings/holdings-ui.js?v=8",
   "./finance/goals/p3-goals-ui.js?v=1",
   "./finance/goals/p5-goals-ui.js?v=2",
   "./finance/goals/p6-browser-client.js?v=1",
-  "./finance/pages/home.js?v=77"
+  "./finance/pages/home.js?v=78"
  ],
  "knowledge": [
   "./knowledge/domain/knowledge-model.js?v=16",

@@ -1,5 +1,5 @@
 // UNPUBLISHED account candidate from original Site v9 source 66ae94a4.
-// Owner-approved release from GitHub 5bb06a060a2b34950bcc4dea0d84760e8098821e; original Site only.
+// Candidate only; original v9 owner auth and server adapter retained.
 // PRIVATE ChatGPT Site integration point. Include this file in the Sites server
 // project and mount handleFinanceSiteMcp at POST /mcp. Not a browser module.
 const EDGE="https://hrdzywkihfqggiwjgavi.supabase.co/functions/v1/lizhi-finance-site-mcp";
@@ -510,7 +510,7 @@ export async function handleMcp(request,env={},fetchImpl=fetch,timeoutMs=12000) 
   if(!f||Array.isArray(f)||f.jsonrpc!=="2.0"||typeof f.method!=="string")return er(id,-32600,"INVALID_REQUEST",400);
   // Discovery reveals static metadata only. All protected calls verify identity.
   if(f.method==="server/discover")return jr(id,{supportedVersions:["2026-07-28"],capabilities:{tools:{}}});
-  if(f.method==="initialize")return jr(id,{protocolVersion:"2026-07-28",capabilities:{tools:{}},serverInfo:{name:"lizhi-finance-private-site",version:"3.1.0"}});
+  if(f.method==="initialize")return jr(id,{protocolVersion:"2026-07-28",capabilities:{tools:{}},serverInfo:{name:"lizhi-finance-private-site",version:"3.2.0-accounts-candidate"}});
   if(f.method==="tools/list")return jr(id,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...GOALS_P5_TOOLS,...FINANCE_HOLDINGS_TOOLS,...FINANCE_HOLDING_WRITE_TOOLS,...FINANCE_ACCOUNT_TOOLS]});
   if(f.method==="ping")return jr(id,{});
   if(f.method==="notifications/initialized")return new Response(null,{status:202,headers:H});
@@ -600,7 +600,7 @@ export async function verificationView(request,env,fetchImpl=fetch){
   if(frame.params?.name==="finance_budget_summary"&&row.ok)row.budget={month:d?.month,amount:d?.budget?.amount,version:d?.budget?.version};
   checks.push(row);
  }
- const data={site_release:"holdings-p3",site_base_commit:"ab60bc52f5581d448882b13a4ec367413f75f117",source:"雲端同步快照",checked_at:new Date().toISOString(),owner_verified:true,checks};
+ const data={site_release:"accounts-candidate",site_base_commit:"66ae94a4a82a9df0f479496459f530664d624136",source:"雲端同步快照",checked_at:new Date().toISOString(),owner_verified:true,checks};
  const escaped=JSON.stringify(data,null,2).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
  return new Response('<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>理財管家正式連線驗證</title><h1>本人私人連線驗證</h1><p>固定唯讀查詢；寫入探針使用缺少必要參數的請求，不會寫入資料。</p><pre>'+escaped+'</pre></html>',{headers:{...H,"Content-Type":"text/html; charset=utf-8","Content-Security-Policy":"default-src \'none\'; frame-ancestors \'none\'"}});
 }
