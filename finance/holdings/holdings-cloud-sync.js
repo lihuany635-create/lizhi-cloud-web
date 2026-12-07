@@ -152,7 +152,17 @@
       if(!running)running=syncOnce().finally(()=>{running=null;});
       return running;
     }
-    return Object.freeze({sync});
+    async function readUsValuations(){
+      const ownerId=await requireOwner(),c=db();
+      const fields="user_id,holding_id,holding_version,code,price_usd,usd_twd,stock_as_of,fx_as_of,provider,stock_url,fx_url,saved_at";
+      const {data,error:err}=await c.from("lizhi_finance_us_valuations").select(fields).eq("user_id",ownerId).limit(200);
+      if(err)throw error(classify(err),err);
+      if(await requireOwner()!==ownerId||!Array.isArray(data)||data.some(r=>r?.user_id!==ownerId))throw error("HOLDINGS_IDENTITY_CHANGED");
+      return Object.fromEntries(data.map(r=>[r.holding_id,{version:Number(r.holding_version),code:r.code,currency:"USD",
+        price:Number(r.price_usd),quotedAt:r.stock_as_of,source:r.provider,savedAt:r.saved_at,stockUrl:r.stock_url,
+        fx:{pair:"USD/TWD",rate:Number(r.usd_twd),at:r.fx_as_of,source:"bank-of-taiwan",url:r.fx_url}}]));
+    }
+    return Object.freeze({sync,readUsValuations});
   }
 
   /* Fee settings shared by the web page and the MCP (one CAS row per owner).

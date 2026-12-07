@@ -57,8 +57,8 @@
     const token=endpoint.auth?await accessToken():null;
     const out={quotes:{},missing:[],failed:[],fetchedAt:null,cached:true};let lastError=null,ok=0;
     // The Edge accepts at most 30 codes per call; larger portfolios go in sequential chunks.
-    for(let i=0;i<list.length;i+=PER_REQUEST){
-      const chunk=list.slice(i,i+PER_REQUEST);
+    for(let i=0,batchSize=list.some(c=>c.startsWith("US:"))?10:PER_REQUEST;i<list.length;i+=batchSize){
+      const chunk=list.slice(i,i+batchSize);
       try{
         const data=await postJson(endpoint.url,{codes:chunk},{token,apikey:endpoint.auth?root.LIZHI_SUPABASE_PUBLISHABLE_KEY:null});
         Object.assign(out.quotes,data.quotes||{});out.missing.push(...(data.missing||[]));out.failed.push(...(data.failed||[]));

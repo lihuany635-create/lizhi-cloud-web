@@ -7,6 +7,7 @@ import {createRequire} from "node:module";
 import {fileURLToPath} from "node:url";
 import {executeFinanceHoldingWrite} from "../supabase/functions/lizhi-finance-site-mcp/finance-holdings-write-edge.mjs";
 import {validateFinanceHoldingWrite} from "../supabase/functions/lizhi-finance-site-mcp/finance-holdings-write-contract.mjs";
+import {executeUsValuation} from "../supabase/functions/lizhi-finance-site-mcp/finance-us-valuation-edge.mjs";
 import {holdingsReport} from "../supabase/functions/_shared/finance-holdings-mcp.mjs";
 const require=createRequire(import.meta.url),Store=require("../finance/holdings/holdings-store.js"),Cloud=require("../finance/holdings/holdings-cloud-sync.js");
 const root=fileURLToPath(new URL("..",import.meta.url));
@@ -20,8 +21,17 @@ function client(pg,owner=null){
   return fn(tx);
  });
  return {auth:{getUser:async()=>({data:{user:{id:owner}},error:null})},
-  async rpc(name,args){assert.equal(name,"lizhi_finance_holding_write");try{const r=await run(tx=>tx.query("select public.lizhi_finance_holding_write($1,$2,$3,$4,$5,$6::jsonb) as value",[args.p_owner,args.p_request_id,args.p_action,args.p_holding_id,args.p_expected_version,JSON.stringify(args.p_fields)]));return {data:r.rows[0].value,error:null};}catch(e){return {data:null,error:{code:e.code,message:e.message}};}},
-  from(table){assert.ok(["lizhi_finance_holdings","lizhi_finance_holdings_settings"].includes(table));
+  async rpc(name,a){
+    const holding=name==="lizhi_finance_holding_write";
+    assert.ok(holding||name==="lizhi_finance_save_us_valuation");
+    const sql=holding?"select public.lizhi_finance_holding_write($1,$2,$3,$4,$5,$6::jsonb) as value":
+      "select public.lizhi_finance_save_us_valuation($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) as value";
+    const values=holding?[a.p_owner,a.p_request_id,a.p_action,a.p_holding_id,a.p_expected_version,JSON.stringify(a.p_fields)]:
+      [a.p_owner,a.p_holding_id,a.p_expected_version,a.p_code,a.p_price,a.p_fx_buy,a.p_fx_sell,a.p_stock_at,a.p_fx_at,a.p_stock_url,a.p_fx_url];
+    try{const r=await run(tx=>tx.query(sql,values));return {data:r.rows[0].value,error:null};}
+    catch(e){return {data:null,error:{code:e.code,message:e.message}};}
+  },
+  from(table){assert.ok(["lizhi_finance_holdings","lizhi_finance_holdings_settings","lizhi_finance_us_valuations"].includes(table));
    let mode="select",cols="*",payload,filters=[],order="",single=false,limit="";
    const id=k=>{assert.match(k,/^[a-z_]+$/);return '"'+k+'"'};
    const q={select(c){cols=c;assert.match(c,/^[a-z_,]+$/);return q},eq(k,v){filters.push([k,"=",v]);return q},is(k,v){assert.equal(v,null);filters.push([k,"is",v]);return q},
@@ -77,5 +87,47 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
   await d1.sync.sync();assert.deepEqual(await d1.store.list(),[]);
   assert.equal((await holdingsReport({admin,uid:A})).holdings.length,0);
   assert.equal((await pg.query("select count(*) as n from public.lizhi_finance_holding_requests")).rows[0].n,3);
+  // Add the migration after a fully exercised existing account; then verify U.S. cloud round-trip.
+  await pg.exec(expand(path.join(root,"supabase/migrations/20261208010000_lizhi_finance_us_holdings.sql")));
+  await pg.exec(expand(path.join(root,"supabase/migrations/20261208020000_lizhi_finance_us_valuation_snapshots.sql")));
+  const us=await write("finance_holding_create",{request_id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",code:"US:AAPL",shares:10,avg_cost:120,tax_category:"auto"});
+  assert.equal(us.read_back_verified,true);
+  const usId=us.holding.id;
+  await d1.sync.sync();
+  assert.equal((await d1.store.list()).find(h=>h.id===usId).avgCost,120);
+  await d1.store.save({code:"US:AAPL",shares:11,avgCost:120,taxCategory:"auto"},{id:usId});
+  assert.equal((await d1.sync.sync()).state,"ok");
+  const d3=device();await d3.sync.sync();
+  assert.equal((await d3.store.list()).find(h=>h.id===usId).shares,11);
+  const time=new Date().toISOString(),q={price:150,currency:"USD",quotedAt:time,fx:{pair:"USD/TWD",rate:32.25,at:time,source:"twelve-data"}};
+  const make=fxQuote=>holdingsReport({admin,uid:A,fetchQuotesImpl:async()=>({quotes:{"US:AAPL":fxQuote},fetchedAt:time})});
+  const usd=await make(q);
+  assert.equal(usd.holdings[0].native_cost,1320);assert.equal(usd.holdings[0].native_market_value,1650);
+  assert.equal(usd.totals.market_value,53213);
+  const noFx=await make({...q,fx:null});
+  assert.equal(noFx.totals.market_value,null);assert.deepEqual(noFx.quote_coverage.missing_fx,["US:AAPL"]);
+  assert.equal(noFx.holdings[0].native_market_value,1650);
+  const stock={code:"US:AAPL",price_usd:150,as_of:time,url:"https://www.nasdaq.com/market-activity/stocks/aapl/real-time?time=1"};
+  const fx={spot_buy:32.2,spot_sell:32.3,as_of:time,url:"https://rate.bot.com.tw/xrt/"};
+  const refresh=(input={stock,fx},version=2,owner=A)=>executeUsValuation({db:admin,owner},
+   {holding_id:usId,expected_version:version,...input});
+  const saved=await refresh();
+  assert.equal(saved.read_back_verified,true);assert.equal(Number(saved.valuation.market_value_twd),53213);
+  assert.deepEqual((await refresh()).valuation,saved.valuation,"same data is idempotent");
+  await assert.rejects(()=>refresh({stock,fx:null}),/VALUATION_INVALID_ARGS/);
+  await assert.rejects(()=>refresh({stock:{...stock,price_usd:149},fx}),/VALUATION_STALE_OR_CONFLICT/);
+  await assert.rejects(()=>refresh(undefined,1),/VALUATION_HOLDING_CHANGED/);
+  await assert.rejects(()=>refresh(undefined,2,B),/VALUATION_HOLDING_NOT_FOUND/);
+  assert.equal((await pg.query("select count(*) n from public.lizhi_finance_us_valuations")).rows[0].n,1);
+  const snapshots=await d1.sync.readUsValuations();
+  assert.equal(snapshots[usId].fx.rate,32.25);
+  assert.deepEqual((await client(pg,B).from("lizhi_finance_us_valuations").select("holding_id").eq("user_id",A)).data,[]);
+  assert.equal((await make({...q,fx:null})).totals.market_value,53213,"a saved snapshot survives a later market failure");
+  assert.equal((await d1.store.list()).find(h=>h.id===usId).avgCost,120);
+  await write("finance_holding_update",{request_id:"ffffffff-ffff-4fff-8fff-ffffffffffff",holding_id:usId,expected_version:2,fields:{shares:12}});
+  assert.deepEqual(await d1.sync.readUsValuations(),{},"RLS hides snapshots from a prior holding version");
+  assert.equal((await make({...q,fx:null})).totals.market_value,null);
+
+
  }finally{await pg.close();}
 });

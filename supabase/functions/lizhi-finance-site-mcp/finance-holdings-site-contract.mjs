@@ -4,10 +4,10 @@ const object=(props={},required=[])=>({type:"object",properties:props,required,a
 const CODE="^[0-9]{4,6}[A-Za-z]?$";
 export const FINANCE_HOLDINGS_TOOLS=Object.freeze([
   {name:"finance_holdings",
-    description:"Read the owner's Taiwan stock holdings synced from 立之理財管家 with live TWSE quotes: market value, estimated sell fee/tax (owner's saved fee settings and per-holding tax class), unrealized P/L, today's change and weights. Holdings without a quote are listed with price=null and excluded from totals (never valued at 0); check quote_coverage and partial_valuation. Read-only; not investment advice.",
+    description:"Read the owner's synced Taiwan and U.S. holdings. Taiwan values use TWSE/TPEx quotes; U.S. values use the latest saved AI reference valuation with sources and times. Missing or stale data is excluded and marked partial. Read-only; not investment advice.",
     inputSchema:object(),annotations:{readOnlyHint:true,openWorldHint:true}},
   {name:"finance_stock_quotes",
-    description:"Look up live TWSE/TPEx quotes for 1-10 Taiwan stock or ETF codes (e.g. 2330, 0050, 00679B). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
+    description:"Look up live TWSE/TPEx quotes for 1-10 Taiwan symbols (e.g. 2330, 0050, 00679B). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
     inputSchema:object({codes:{type:"array",minItems:1,maxItems:10,uniqueItems:true,items:{type:"string",pattern:CODE}}},["codes"]),
     annotations:{readOnlyHint:true,openWorldHint:true}}
 ]);

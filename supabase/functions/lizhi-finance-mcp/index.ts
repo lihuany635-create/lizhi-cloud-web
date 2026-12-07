@@ -198,7 +198,7 @@ const app = pipeline([
     const marketRead = { ...readOnly, openWorldHint: true };
     s.registerTool("finance_holdings", {
       title: "持股即時損益",
-      description: "讀取本人已同步的台股持股，抓臺灣證交所即時報價，計算市值、未實現損益（已扣賣出費稅估算）、今日損益與權重。只讀，不提供投資建議，不能下單。",
+      description: "讀取本人已同步的台股及美股，依可用報價估值；美股成本保留美元，市值以 USD/TWD 換算。只讀，不提供投資建議，不能下單。",
       inputSchema: z.object({}), _meta: { securitySchemes: security }, annotations: marketRead,
     }, async () => {
       try {
@@ -209,15 +209,15 @@ const app = pipeline([
       }
     });
     s.registerTool("finance_stock_quotes", {
-      title: "台股即時報價",
-      description: "查詢最多 10 檔台股（上市／上櫃）即時報價：成交價、昨收、開高低、成交量、報價時間。只讀公開資訊。",
+      title: "台股參考報價",
+      description: "查詢最多 10 檔台股公開報價。美股先由 AI 查來源並保存估值，再用持股工具讀取。",
       inputSchema: z.object({ codes: z.array(z.string().regex(/^[0-9]{4,6}[A-Za-z]?$/)).min(1).max(10) }),
       _meta: { securitySchemes: security }, annotations: marketRead,
     }, async ({ codes }: { codes: string[] }) => {
       try {
         return ok({ ...(await quotesReport(codes)), read_only: true });
       } catch (_err) {
-        return fail("FINANCE_QUOTES_UNAVAILABLE：暫時無法取得證交所報價。");
+        return fail("FINANCE_QUOTES_UNAVAILABLE：暫時無法取得市場報價。");
       }
     });
     return s;

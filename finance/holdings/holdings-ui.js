@@ -14,7 +14,8 @@
   const pct=value=>`${value>0?"+":""}${num(value,2)}%`;
   const tone=value=>value>0?"up":value<0?"down":"flat";
   const sourceLabel={last:"成交價",mid:"委買賣中價",bid:"委買價",ask:"委賣價",prev_close:"昨收"};
-  const REFRESH_MS=30000;
+  const REFRESH_MS=30000,US_REFRESH_MS=5*60_000;
+  const usd=value=>`US$${num(value,2)}`;
   const messages=(typeof globalThis!=="undefined"&&globalThis.FinanceHoldingsCloudSync?.messages)||{HOLDINGS_AUTH_REQUIRED:"未登入，持股只存在本機。",HOLDINGS_CLOUD_NOT_ENABLED:"雲端持股表尚未建立，持股只存在本機。"};
 
   // Taipei regular session Mon–Fri 09:00–13:35 (quotes settle shortly after close).
@@ -30,10 +31,10 @@
   const FEES_KEY="feeSettings";
 
   function create({store,quotes,cloud=null,onChange=()=>{},now=()=>new Date()}){
-    const s={loaded:false,loading:false,scope:undefined,holdings:[],unclaimed:[],conflicts:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",
+    const s={loaded:false,loading:false,scope:undefined,holdings:[],unclaimed:[],conflicts:[],quotes:{},savedUS:{},fetchedAt:null,quoteState:"idle",quoteError:"",
       edit:null,draft:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,feeMeta:null,
       ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true,cloud:{state:cloud?"idle":"off",message:"",at:null}};
-    let timer=null,syncTimer=null,syncBusy=false,scopeRead=0;
+    let timer=null,syncTimer=null,syncBusy=false,scopeRead=0,lastUSFetch=0;
     const changed=()=>onChange();
     async function loadFees(){
       const meta=await store.getMeta(FEES_KEY,null);
@@ -47,7 +48,7 @@
       const meta=await store.getMeta(FEES_KEY,null),auto=(await store.getMeta("autoRefresh",true))!==false;
       const verifiedScope=await store.scope();
       if(read!==scopeRead||verifiedScope!==scope)return false;
-      if(scope!==s.scope){s.edit=null;s.draft=null;s.deleteId=null;s.ai={state:"idle",summary:"",points:[],error:""};}
+      if(scope!==s.scope){s.savedUS={};s.edit=null;s.draft=null;s.deleteId=null;s.ai={state:"idle",summary:"",points:[],error:""};}
       s.scope=scope;s.holdings=rows;s.unclaimed=unclaimed;s.conflicts=conflicts;
       s.feeMeta=meta;s.fees=Domain.normalizeFees(meta?{feeDiscount:meta.feeDiscount,minFee:meta.minFee}:{});
       s.autoRefresh=auto;
@@ -55,16 +56,23 @@
     }
     async function cloudSync(quiet=false){
       if(!cloud||syncBusy)return;syncBusy=true;
-      const before=JSON.stringify([s.scope,s.holdings,s.unclaimed,s.conflicts,s.fees]),oldState=s.cloud.state;
+      const before=JSON.stringify([s.scope,s.holdings,s.unclaimed,s.conflicts,s.fees,s.savedUS]),oldState=s.cloud.state;
       try{
       if(!quiet){s.cloud={...s.cloud,state:"syncing"};changed();}
       const result=await cloud.sync();
       if(!await reloadScope())return;
+      if(s.scope&&s.holdings.some(h=>h.code.startsWith("US:"))&&cloud.readUsValuations){
+        const scope=s.scope,read=scopeRead;
+        try{
+          const snapshots=await cloud.readUsValuations();
+          if(scope===s.scope&&read===scopeRead)s.savedUS=snapshots;
+        }catch{/* Saving was never assumed. Keep this owner's last read verified snapshot, if any. */}
+      }
       if(result?.state==="ok")s.cloud={state:"ok",message:"",at:result.at};
       else if(result?.state==="conflict")s.cloud={state:"conflict",message:"",at:result.at||s.cloud.at};
       else s.cloud={state:result?.state==="local"?"local":"error",message:result?.code||result?.errors?.[0]?.code||"",at:s.cloud.at};
       if(result?.pulled&&s.holdings.some(h=>!s.quotes[h.code]))void refresh({silent:true});
-      if(!quiet||oldState!==s.cloud.state||before!==JSON.stringify([s.scope,s.holdings,s.unclaimed,s.conflicts,s.fees]))changed();
+      if(!quiet||oldState!==s.cloud.state||before!==JSON.stringify([s.scope,s.holdings,s.unclaimed,s.conflicts,s.fees,s.savedUS]))changed();
       }finally{syncBusy=false;}
     }
 
@@ -82,7 +90,7 @@
     // Sign-in, sign-out or account switch: never keep showing the previous owner's holdings.
     async function authChanged(){
       ++scopeRead;
-      s.loaded=false;s.scope=undefined;s.holdings=[];s.unclaimed=[];s.conflicts=[];
+      s.loaded=false;s.scope=undefined;s.savedUS={};s.holdings=[];s.unclaimed=[];s.conflicts=[];
       s.edit=null;s.draft=null;s.deleteId=null;s.ai={state:"idle",summary:"",points:[],error:""};
       s.cloud={state:cloud?"idle":"off",message:"",at:null};changed();
       if(!s.active)return;
@@ -93,7 +101,9 @@
       if(!s.holdings.length||s.quoteState==="loading")return;
       s.quoteState="loading";if(!silent)s.quoteError="";changed();
       try{
-        const codes=s.holdings.map(h=>h.code),result=await quotes.fetchQuotes(codes);
+        const codes=s.holdings.map(h=>h.code);
+        if(codes.some(c=>c.startsWith("US:")))lastUSFetch=now().getTime();
+        const result=await quotes.fetchQuotes(codes);
         // Keep the last known quote only for failed lookups, not for a confirmed missing quote.
         const failed=new Set(result.failed||[]),next={...s.quotes};
         for(const code of codes){if(!failed.has(code))delete next[code];}
@@ -106,7 +116,7 @@
     function schedule(){
       clearInterval(timer);clearInterval(syncTimer);timer=null;syncTimer=null;
       if(s.active&&cloud)syncTimer=setInterval(async()=>{if(!globalThis.document?.hidden&&!s.edit&&!s.draft&&!s.deleteId)await cloudSync(true);},60000);
-      if(s.active&&s.autoRefresh)timer=setInterval(()=>{if(marketOpen(now())&&!globalThis.document?.hidden)void refresh({silent:true});},REFRESH_MS);
+      if(s.active&&s.autoRefresh)timer=setInterval(()=>{if(!globalThis.document?.hidden&&(marketOpen(now())||s.holdings.some(h=>h.code.startsWith("US:"))&&now().getTime()-lastUSFetch>=US_REFRESH_MS))void refresh({silent:true});},REFRESH_MS);
     }
     function setActive(active){
       if(active===s.active)return;s.active=active;
@@ -115,7 +125,16 @@
       if(active&&s.holdings.length&&(!s.fetchedAt||Date.now()-new Date(s.fetchedAt).getTime()>REFRESH_MS))void refresh({silent:true});
       schedule();
     }
-    function summary(){return Domain.summarize(s.holdings,s.quotes,s.fees);}
+    function summary(){
+      const market={...s.quotes};
+      for(const h of s.holdings){
+        const saved=Object.hasOwn(s.savedUS,h.id)?s.savedUS[h.id]:null;
+        if(saved&&!h.dirty&&saved.code===h.code&&saved.version===h.version)
+          market["holding:"+h.id]=saved;
+      }
+      return Domain.summarize(s.holdings,market,s.fees,now().getTime());
+    }
+    const taiwanSummary=()=>Domain.summarize(s.holdings.filter(h=>!h.code.startsWith("US:")),s.quotes,s.fees);
 
     async function submit(form){
       const kind=form.dataset.holdingsForm,data=Object.fromEntries(new FormData(form).entries());
@@ -158,8 +177,8 @@
       changed();
     }
     async function analyze(){
-      const sum=summary();
-      if(!sum.pricedCount){s.ai={state:"error",summary:"",points:[],error:"需要至少一檔取得報價後才能分析。"};return changed();}
+      const sum=taiwanSummary();
+      if(!sum.pricedCount){s.ai={state:"error",summary:"",points:[],error:"本機摘要目前僅支援台股，需至少一檔台股取得報價。"};return changed();}
       s.ai={state:"loading",summary:"",points:[],error:""};changed();
       try{const result=await quotes.analyze(Domain.aiContext(sum));s.ai={state:"ok",summary:result.summary,points:result.points,error:""};}
       catch(error){s.ai={state:"error",summary:"",points:[],error:error.message||"AI 分析失敗。"};}
@@ -167,9 +186,10 @@
     }
 
     function kpis(sum){
-      const items=[["持股市值",twd(sum.marketValue),"",sum.partial?`部分估值：${sum.pricedCount}／${sum.count} 檔有報價`:`${sum.count} 檔皆有報價`],
-        ["投入成本",twd(sum.pricedCost),"","含買進手續費"],
-        ["未實現損益",signed(sum.unrealized),tone(sum.unrealized),`${pct(sum.unrealizedPct)}・已扣賣出費稅估算`],
+      const noValue=sum.count>0&&!sum.pricedCount;
+      const items=[["持股市值",noValue?"—":twd(sum.marketValue),"",sum.partial?`部分估值：${sum.pricedCount}／${sum.count} 檔可估值`:`${sum.count} 檔皆可估值`],
+        ["投入成本",noValue?"—":twd(sum.pricedCost),"","美股以目前匯率換算成本"],
+        ["未實現損益",noValue?"—":signed(sum.unrealized),tone(sum.unrealized),`${pct(sum.unrealizedPct)}・台股扣估算賣出費稅，美股未扣`],
         ["今日損益",sum.dayChangeCount?signed(sum.dayChange):"—",sum.dayChangeCount?tone(sum.dayChange):"",
           !sum.dayChangeCount?"缺昨收，無法計算":sum.dayChangePartial?`${pct(sum.dayChangePct)}・僅 ${sum.dayChangeCount} 檔有昨收`:pct(sum.dayChangePct)]];
       return `<div class="fh-kpis">${items.map(([label,value,cls,hint])=>`<article class="fh-kpi ${cls}"><small>${label}</small><strong>${value}</strong><span>${esc(hint)}</span></article>`).join("")}</div>`;
@@ -180,11 +200,11 @@
       const err=name=>s.formField===name?`<span class="fh-error">${esc(s.formError)}</span>`:"";
       return `<form class="finance-form-card fh-form" data-holdings-form="holding" novalidate><div class="finance-form-head"><div><span>${row?"編輯持股":"登錄持股"}</span><h2>${esc(row?`${row.name||row.code}`:"新增一檔股票")}</h2></div><button type="button" class="finance-link" data-holdings-action="cancel">取消</button></div>
         <div class="finance-form-grid">
-          <label>股票代號<input name="code" required maxlength="7" inputmode="text" autocapitalize="characters" placeholder="2330" value="${esc(v.code??"")}">${err("code")}</label>
+          <label>股票代號<input name="code" required maxlength="12" inputmode="text" autocapitalize="characters" placeholder="2330 或 US:AAPL" value="${esc(v.code??"")}">${err("code")}<small>台股填代號；已上市美股填 US:代號，成本用美元。</small></label>
           <label>持有股數<input name="shares" required inputmode="numeric" placeholder="1000（1 張＝1000 股）" value="${esc(v.shares??"")}">${err("shares")}</label>
           <label>平均成本（每股，含手續費）<input name="avgCost" required inputmode="decimal" placeholder="598.5" value="${esc(v.avgCost??"")}">${err("avgCost")}</label>
           <label>名稱（選填，抓到報價會自動帶入）<input name="name" maxlength="40" value="${esc(v.name??"")}"></label>
-          <label>證交稅類別<select name="taxCategory">${Domain.TAX_CATEGORIES.map(c=>`<option value="${c}" ${(v.taxCategory||"auto")===c?"selected":""}>${esc(TAX_LABEL[c])}</option>`).join("")}</select>${err("taxCategory")}</label>
+          <label>證交稅類別（美股請選自動）<select name="taxCategory">${Domain.TAX_CATEGORIES.map(c=>`<option value="${c}" ${(v.taxCategory||"auto")===c?"selected":""}>${esc(TAX_LABEL[c])}</option>`).join("")}</select>${err("taxCategory")}</label>
           <label class="fh-wide">備註（選填，只存本機）<input name="note" maxlength="200" value="${esc(v.note??"")}"></label>
         </div>${s.formError&&!s.formField?`<p class="finance-form-error">${esc(s.formError)}</p>`:""}
         <footer><button type="button" class="finance-button" data-holdings-action="cancel">取消</button><button class="finance-button primary">儲存持股</button></footer></form>`;
@@ -193,12 +213,12 @@
       if(!sum.count)return `<div class="finance-empty"><h2>還沒有持股</h2><p>按「＋ 登錄持股」輸入股票代號、股數與平均成本，系統會抓即時股價幫你算損益。</p></div>`;
       return `<div class="fh-table" role="table" aria-label="持股明細"><div class="fh-tr fh-th" role="row"><span role="columnheader">股票</span><span role="columnheader">股數／均價</span><span role="columnheader">現價</span><span role="columnheader">市值</span><span role="columnheader">損益</span><span role="columnheader">權重</span><span role="columnheader"></span></div>
         ${sum.rows.slice().sort((a,b)=>(b.marketValue||0)-(a.marketValue||0)||a.code.localeCompare(b.code)).map(r=>{
-          const confirm=s.deleteId===r.id;
+          const confirm=s.deleteId===r.id,us=r.currency==="USD";
           return `<div class="fh-tr" role="row">
-          <span role="cell" class="fh-name"><b>${esc(r.name)}</b><small>${esc(r.code)}${r.taxClass==="etf"?" · ETF":r.taxClass==="exempt"?" · 免證交稅":""}${r.market==="otc"?" · 上櫃":""}</small></span>
-          <span role="cell" data-label="股數／均價">${num(r.shares,0)} 股<small>均 ${num(r.avgCost,4)}</small></span>
-          <span role="cell" data-label="現價" class="${r.hasQuote&&r.dayChange!=null?tone(r.dayChange):""}">${r.hasQuote?`${num(r.price,2)}<small>${r.dayChangePct==null?"今日 —":pct(r.dayChangePct)}${r.priceSource!=="last"?` · ${sourceLabel[r.priceSource]||""}`:""}</small>`:`<em>無報價</em>`}</span>
-          <span role="cell" data-label="市值">${r.hasQuote?twd(r.marketValue):"—"}<small>成本 ${twd(r.cost)}</small></span>
+          <span role="cell" class="fh-name"><b>${esc(r.name)}</b><small>${esc(r.code)}${r.taxClass==="etf"?" · ETF":r.taxClass==="exempt"?" · 免證交稅":""}${r.market==="otc"?" · 上櫃":us?" · 美股":""}</small></span>
+          <span role="cell" data-label="股數／均價">${num(r.shares,0)} 股<small>均 ${us?`US$${num(r.avgCost,4)}`:num(r.avgCost,4)}</small></span>
+          <span role="cell" data-label="現價" class="${r.hasQuote&&r.dayChange!=null?tone(r.dayChange):""}">${us?(r.price?`${usd(r.price)}<small>${esc(timeLabel(r.quotedAt))} · 參考價</small>`:"<em>缺美股報價</em>"):r.hasQuote?`${num(r.price,2)}<small>${r.dayChangePct==null?"今日 —":pct(r.dayChangePct)}${r.priceSource!=="last"?` · ${sourceLabel[r.priceSource]||""}`:""}</small>`:`<em>無報價</em>`}</span>
+          <span role="cell" data-label="市值">${r.hasQuote?twd(r.marketValue):"—"}<small>成本 ${us?usd(r.nativeCost):twd(r.cost)}</small>${us&&r.price?`<small>原幣市值 ${usd(r.nativeMarketValue)}</small>`:""}${r.savedAt?`<small>指令已存估值 · ${esc(timeLabel(r.savedAt))}</small>`:""}${r.fx?`<small>USD/TWD ${num(r.fx.rate,4)} · ${esc(timeLabel(r.fx.at))} · ${r.savedAt?"臺灣銀行":"Twelve Data"}</small>`:us&&r.price?"<small>缺匯率，未計入總資產</small>":""}</span>
           <span role="cell" data-label="損益" class="${r.hasQuote?tone(r.unrealized):""}">${r.hasQuote?`${signed(r.unrealized)}<small>${pct(r.unrealizedPct)}</small>`:"—"}</span>
           <span role="cell" data-label="權重">${r.weight==null?"—":`${num(r.weight,1)}%<i class="fh-bar" style="--w:${Math.min(100,r.weight)}%"></i>`}</span>
           <span role="cell" class="fh-actions">${confirm?`<button class="finance-button danger" data-holdings-action="delete-confirm" data-id="${esc(r.id)}">確認刪除</button><button class="finance-button" data-holdings-action="delete-cancel">取消</button>`:`<button class="finance-link" data-holdings-action="edit" data-id="${esc(r.id)}">編輯</button><button class="finance-link fh-del" data-holdings-action="delete" data-id="${esc(r.id)}">刪除</button>`}</span>
@@ -207,11 +227,11 @@
     function insightCard(sum){
       const list=Domain.insights(sum);
       const ai=s.ai;
-      return `<section class="finance-section fh-insights"><div class="finance-section-head"><div><small>PORTFOLIO NOTES</small><h2>持股觀察</h2></div><button class="finance-button" data-holdings-action="analyze" ${ai.state==="loading"||!sum.pricedCount?"disabled":""}>${ai.state==="loading"?"AI 分析中…（本機模型約 30–90 秒）":"✦ AI 分析摘要"}</button></div>
+      return `<section class="finance-section fh-insights"><div class="finance-section-head"><div><small>PORTFOLIO NOTES</small><h2>持股觀察</h2></div><button class="finance-button" data-holdings-action="analyze" ${ai.state==="loading"||!taiwanSummary().pricedCount?"disabled":""}>${ai.state==="loading"?"AI 分析中…（本機模型約 30–90 秒）":"✦ AI 分析摘要"}</button></div>
         ${list.length?`<ul class="fh-notes">${list.map(i=>`<li class="${i.level}">${esc(i.text)}</li>`).join("")}</ul>`:`<p class="fh-muted">登錄持股並取得報價後，這裡會整理集中度與損益重點。</p>`}
         ${ai.state==="ok"?`<div class="fh-ai"><b>本機 AI 摘要</b><p>${esc(ai.summary)}</p>${ai.points.length?`<ul>${ai.points.map(p=>`<li>${esc(p)}</li>`).join("")}</ul>`:""}</div>`:""}
         ${ai.state==="error"?`<p class="fh-ai-error" role="alert">${esc(ai.error)}</p>`:""}
-        <p class="fh-muted">AI 只根據上面的數字做描述性整理，不提供買賣建議；送出的資料僅限代號、股數、成本與損益，不含備註，且只送到這台電腦的 Finance AI Gateway。</p></section>`;
+        <p class="fh-muted">本機 AI 只整理台股數據，不提供買賣建議；送出的資料僅限代號、股數、成本與損益，不含備註，且只送到這台電腦的 Finance AI Gateway。</p></section>`;
     }
     function feeCard(){
       const f=s.fees;
@@ -244,7 +264,7 @@
       if(!s.loaded)return `<div class="finance-page-head"><div><span>HOLDINGS</span><h2>即時持股</h2></div></div><div class="finance-section"><p>讀取持股中…</p></div>`;
       const sum=summary();
       const quotedAt=sum.rows.map(r=>r.quotedAt).filter(Boolean).sort().pop();
-      const status=s.quoteState==="loading"?"更新報價中…":s.quoteState==="error"?s.quoteError:s.fetchedAt?`成交時間 ${timeLabel(quotedAt)}・更新於 ${timeLabel(s.fetchedAt)}${marketOpen(now())?" · 盤中":" · 非交易時段"}`:"尚未取得報價";
+      const status=s.quoteState==="loading"?"更新報價中…":s.quoteState==="error"?s.quoteError:s.fetchedAt?`成交時間 ${timeLabel(quotedAt)}・更新於 ${timeLabel(s.fetchedAt)}${s.holdings.some(h=>h.code.startsWith("US:"))?" · 跨市場參考價":marketOpen(now())?" · 盤中":" · 非交易時段"}`:"尚未取得報價";
       return `<div class="finance-page-head"><div><span>HOLDINGS · TWSE / TPEx</span><h2>即時持股</h2></div><div class="fh-head-actions"><button class="finance-button" data-holdings-action="refresh" ${s.quoteState==="loading"||!sum.count?"disabled":""}>↻ 更新報價</button><button class="finance-button primary" data-holdings-action="new">＋ 登錄持股</button></div></div>
         <div class="fh-status ${s.quoteState}" role="status"><span>${esc(status)}</span>${cloudBadge()}<button class="finance-link" data-holdings-action="toggle-auto">${s.autoRefresh?"盤中自動更新：開":"盤中自動更新：關"}</button></div>
         ${legacyPanel()}${conflictPanel()}
