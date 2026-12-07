@@ -56,7 +56,11 @@
   "./finance/budget/budget-defaults.js?v=1",
   "./finance/budget/budget-sync.js?v=1",
   "./finance/budget/budget-ui.js?v=3",
-  "./finance/pages/home.js?v=72"
+  "./finance/holdings/holdings-domain.js?v=2",
+  "./finance/holdings/holdings-store.js?v=1",
+  "./finance/holdings/holdings-quotes.js?v=3",
+  "./finance/holdings/holdings-ui.js?v=3",
+  "./finance/pages/home.js?v=73"
  ],
  "knowledge": [
   "./knowledge/domain/knowledge-model.js?v=16",

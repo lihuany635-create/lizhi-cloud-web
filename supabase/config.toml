@@ -27,3 +27,8 @@ verify_jwt = false
 # fail-closed Auth /user OWNER_UID verification or signed Site bridge check.
 # Never deploy until OWNER_UID, secret management and HTTP negative tests PASS.
 verify_jwt = false
+
+[functions.lizhi-finance-quotes]
+# Browser CORS preflight must reach the handler; it verifies the user JWT via
+# Auth /user and requires LIZHI_FINANCE_QUOTES_OWNER_UID (fail closed).
+verify_jwt = false
