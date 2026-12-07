@@ -8,6 +8,9 @@ import {guardGatewayModelOutput} from "./gateway-output-guard.mjs";
 import {GatewayOllamaError,generateGatewayPatch} from "./gateway-ollama-client.mjs";
 import {createRateLimiter,createConcurrencyLimiter} from "./gateway-rate-limit.mjs";
 import {createGatewayLogger} from "./gateway-logger.mjs";
+import {validateHoldingsRequest,buildHoldingsPrompt,guardHoldingsOutput} from "./gateway-holdings.mjs";
+
+const ROUTES=new Set(["/finance/parse","/finance/holdings/analyze"]);
 
 const json=(response,status,body,headers={})=>{response.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store",...headers});response.end(JSON.stringify(body));};
 const errorBody=(code)=>({ok:false,error:{code}});
@@ -26,7 +29,7 @@ export function createFinanceGateway(options={}){
       if(origin&&!config.allowedOrigins.includes(origin))return json(response,403,errorBody("ORIGIN_NOT_ALLOWED"));
       return json(response,200,{status:"ok",service:"finance-ai-gateway",version:"phase5"},cors(config,origin));
     }
-    if(url.pathname!=="/finance/parse")return json(response,404,errorBody("NOT_FOUND"));
+    if(!ROUTES.has(url.pathname))return json(response,404,errorBody("NOT_FOUND"));
     if(!origin||!config.allowedOrigins.includes(origin))return json(response,403,errorBody("ORIGIN_NOT_ALLOWED"));
     const corsHeaders=cors(config,origin);
     if(request.method==="OPTIONS")return json(response,204,{}, {...corsHeaders,...privateNetworkCors(request),"access-control-allow-methods":"POST, OPTIONS","access-control-allow-headers":"Authorization, Content-Type","access-control-max-age":"600"});
@@ -35,11 +38,18 @@ export function createFinanceGateway(options={}){
     let requestId=null,release=null;
     try{
       const user=await authVerifier({authorization:request.headers.authorization,config});
-      const body=await readJson(request,config.bodyLimit),validated=validateFinanceParseRequest(body);requestId=validated.requestId;
+      const body=await readJson(request,config.bodyLimit),holdingsRoute=url.pathname==="/finance/holdings/analyze",validated=holdingsRoute?validateHoldingsRequest(body):validateFinanceParseRequest(body);requestId=validated.requestId;
       const rateKey=user.id||user.email;
       if(!rateLimiter.take(rateKey))return json(response,429,errorBody("RATE_LIMITED"),corsHeaders);
       release=concurrencyLimiter.acquire(validated.requestId);
       if(!release)return json(response,429,errorBody("BUSY"),corsHeaders);
+      if(holdingsRoute){
+        const raw=await ollamaGenerate({prompt:buildHoldingsPrompt(validated),config:{...config,timeoutMs:Math.max(config.timeoutMs,120000)},numPredict:600,think:false}),guarded=guardHoldingsOutput(raw);
+        if(!guarded.valid)return json(response,502,errorBody(guarded.code),corsHeaders);
+        const elapsedMs=Date.now()-started;
+        logger.info("holdings_summary",{requestId,route:url.pathname,status:200,elapsedMs});
+        return json(response,200,{ok:true,requestId,summary:guarded.summary,points:guarded.points,elapsedMs},corsHeaders);
+      }
       const promptPackage=buildGatewayFinancePrompt(validated),raw=await ollamaGenerate({prompt:promptPackage.prompt,config}),guarded=guardGatewayModelOutput(raw,validated,promptPackage);
       if(!guarded.valid)return json(response,502,errorBody(guarded.code),corsHeaders);
       const elapsedMs=Date.now()-started;

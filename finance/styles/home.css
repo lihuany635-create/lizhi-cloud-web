@@ -63,3 +63,6 @@
   position:relative;
   top:auto;
 }
+
+/* 2026-12-07 mobile overview compaction: KPI cards were 108px tall with a lone last card. */
+@media(max-width:520px){.finance-stats.expanded{gap:8px}.finance-stats.expanded .finance-kpi{min-height:74px;padding:11px 13px;gap:4px}.finance-stats.expanded .finance-kpi:last-child:nth-child(odd){grid-column:1/-1;flex-direction:row;align-items:center}.finance-header p{max-width:none}.finance-header .finance-eyebrow{display:none}}

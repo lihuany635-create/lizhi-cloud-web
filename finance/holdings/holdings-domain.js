@@ -1,0 +1,107 @@
+/* Holdings domain: pure validation and P/L math for Taiwan stocks. No I/O. */
+(function(root,factory){
+  "use strict";
+  const api=factory();
+  if(typeof module==="object"&&module.exports)module.exports=api;
+  root.FinanceHoldingsDomain=api;
+})(typeof globalThis!=="undefined"?globalThis:this,function(){
+  "use strict";
+  const CODE_RE=/^[0-9]{4,6}[A-Z]?$/;
+  const DEFAULT_FEES=Object.freeze({feeRate:0.001425,feeDiscount:1,minFee:20,stockTaxRate:0.003,etfTaxRate:0.001});
+  const round=(value,digits=0)=>{const f=10**digits;return Math.round((value+Number.EPSILON)*f)/f;};
+  const fail=(field,message)=>Object.assign(new RangeError(message),{code:"HOLDING_INVALID",field});
+
+  function isEtf(code){return /^00/.test(String(code||""));}
+
+  function parseDecimal(input,field,label,{max=1e9,digits=4}={}){
+    const text=String(input??"").trim().replace(/,/g,"");
+    if(!/^\d+(\.\d+)?$/.test(text))throw fail(field,`${label}必須是正數。`);
+    const decimals=(text.split(".")[1]||"").length;
+    if(decimals>digits)throw fail(field,digits?`${label}最多 ${digits} 位小數。`:`${label}必須是整數。`);
+    const value=Number(text);
+    if(!(value>0)||value>max)throw fail(field,`${label}超出範圍。`);
+    return value;
+  }
+
+  // avgCost = average cost per share INCLUDING buy fees (what the broker app shows as 成本均價).
+  function validateHolding(input={}){
+    const code=String(input.code??"").trim().toUpperCase();
+    if(!CODE_RE.test(code))throw fail("code","股票代號格式不正確（例如 2330、0050、00679B）。");
+    const shares=parseDecimal(input.shares,"shares","股數",{max:1e9,digits:0});
+    const avgCost=parseDecimal(input.avgCost,"avgCost","平均成本",{max:1e6,digits:4});
+    const name=String(input.name??"").trim().slice(0,40);
+    const note=String(input.note??"").trim().slice(0,200);
+    return Object.freeze({code,shares,avgCost,name,note});
+  }
+
+  function normalizeFees(input={}){
+    const fees={...DEFAULT_FEES};
+    for(const key of Object.keys(DEFAULT_FEES)){const value=Number(input[key]);if(input[key]!=null&&input[key]!==""&&Number.isFinite(value)&&value>=0)fees[key]=value;}
+    if(fees.feeDiscount>1)fees.feeDiscount=1;
+    return Object.freeze(fees);
+  }
+
+  // Estimated cost to sell everything now: broker fee (with discount, minimum) + securities transaction tax.
+  function sellCosts(code,shares,price,fees=DEFAULT_FEES){
+    const gross=shares*price;
+    const fee=gross>0?Math.max(fees.minFee,Math.floor(gross*fees.feeRate*fees.feeDiscount)):0;
+    const tax=Math.floor(gross*(isEtf(code)?fees.etfTaxRate:fees.stockTaxRate));
+    return {fee,tax};
+  }
+
+  function computeHolding(holding,quote,fees=DEFAULT_FEES){
+    const cost=round(holding.shares*holding.avgCost);
+    const base={id:holding.id,code:holding.code,name:quote?.name||holding.name||holding.code,shares:holding.shares,avgCost:holding.avgCost,cost,note:holding.note||"",etf:isEtf(holding.code)};
+    if(!quote||!(quote.price>0))return Object.freeze({...base,hasQuote:false});
+    const price=quote.price,marketValue=round(holding.shares*price);
+    const {fee,tax}=sellCosts(holding.code,holding.shares,price,fees);
+    const netValue=marketValue-fee-tax,unrealized=round(netValue-cost);
+    const prev=quote.prevClose>0?quote.prevClose:null;
+    return Object.freeze({...base,hasQuote:true,price,priceSource:quote.priceSource||"last",prevClose:prev,quotedAt:quote.quotedAt||null,market:quote.market||null,
+      marketValue,sellFee:fee,sellTax:tax,netValue,unrealized,unrealizedPct:cost>0?round(unrealized/cost*100,2):0,
+      dayChange:prev?round((price-prev)*holding.shares):0,dayChangePct:prev?round((price-prev)/prev*100,2):0});
+  }
+
+  function summarize(holdings,quotes={},fees=DEFAULT_FEES){
+    const rows=holdings.map(h=>computeHolding(h,quotes[h.code],fees));
+    const priced=rows.filter(r=>r.hasQuote);
+    const sum=(list,key)=>round(list.reduce((t,r)=>t+(r[key]||0),0));
+    const marketValue=sum(priced,"marketValue"),pricedCost=sum(priced,"cost");
+    const withWeight=rows.map(r=>Object.freeze({...r,weight:r.hasQuote&&marketValue>0?round(r.marketValue/marketValue*100,2):null}));
+    const unrealized=sum(priced,"unrealized"),dayChange=sum(priced,"dayChange");
+    const prevValue=marketValue-dayChange;
+    return Object.freeze({
+      rows:withWeight,count:rows.length,pricedCount:priced.length,missing:rows.filter(r=>!r.hasQuote).map(r=>r.code),
+      totalCost:sum(rows,"cost"),pricedCost,marketValue,netValue:sum(priced,"netValue"),
+      unrealized,unrealizedPct:pricedCost>0?round(unrealized/pricedCost*100,2):0,
+      dayChange,dayChangePct:prevValue>0?round(dayChange/prevValue*100,2):0
+    });
+  }
+
+  // Deterministic, descriptive observations (not advice). Shown even without a local model.
+  function insights(summary){
+    const out=[],rows=summary.rows.filter(r=>r.hasQuote);
+    if(!summary.count)return out;
+    if(summary.missing.length)out.push({level:"warn",text:`${summary.missing.join("、")} 目前沒有取得報價，未計入市值與損益。`});
+    if(!rows.length)return out;
+    const top=rows.slice().sort((a,b)=>b.weight-a.weight)[0];
+    if(rows.length>1&&top.weight>=40)out.push({level:"info",text:`${top.name}（${top.code}）占持股市值 ${top.weight}%，集中度偏高。`});
+    const best=rows.slice().sort((a,b)=>b.unrealizedPct-a.unrealizedPct)[0],worst=rows.slice().sort((a,b)=>a.unrealizedPct-b.unrealizedPct)[0];
+    if(best.unrealizedPct>0)out.push({level:"good",text:`報酬率最高：${best.name}（${best.code}）${best.unrealizedPct>0?"+":""}${best.unrealizedPct}%。`});
+    if(worst.unrealizedPct<0)out.push({level:"bad",text:`報酬率最低：${worst.name}（${worst.code}）${worst.unrealizedPct}%。`});
+    const fallback=rows.filter(r=>r.priceSource!=="last");
+    if(fallback.length)out.push({level:"info",text:`${fallback.map(r=>r.code).join("、")} 尚無成交價，以委買賣中價或昨收估算。`});
+    return out;
+  }
+
+  // Compact, numbers-only context for an AI summary. No notes, no account data.
+  function aiContext(summary){
+    return Object.freeze({
+      currency:"TWD",totals:{cost:summary.pricedCost,marketValue:summary.marketValue,unrealized:summary.unrealized,unrealizedPct:summary.unrealizedPct,dayChange:summary.dayChange,dayChangePct:summary.dayChangePct},
+      holdings:summary.rows.filter(r=>r.hasQuote).slice(0,30).map(r=>({code:r.code,name:r.name,etf:r.etf,shares:r.shares,avgCost:r.avgCost,price:r.price,weight:r.weight,unrealized:r.unrealized,unrealizedPct:r.unrealizedPct,dayChangePct:r.dayChangePct})),
+      missing:summary.missing
+    });
+  }
+
+  return Object.freeze({CODE_RE,DEFAULT_FEES,isEtf,validateHolding,normalizeFees,sellCosts,computeHolding,summarize,insights,aiContext});
+});
