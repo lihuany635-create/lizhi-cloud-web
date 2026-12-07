@@ -1,9 +1,12 @@
-name: Finance Holdings P1/P2 checks
+name: Finance Holdings P1-P3 checks
 
 on:
   pull_request:
     paths:
       - 'finance/holdings/**'
+      - 'finance/sites/holdings-*'
+      - 'finance/sites/holdings-p3-candidate/**'
+      - 'scripts/build-finance-holdings-site-candidate.mjs'
       - 'supabase/functions/_shared/finance-holdings-*.mjs'
       - 'supabase/functions/lizhi-finance-quotes/**'
       - 'supabase/functions/lizhi-finance-site-mcp/**'
@@ -31,7 +34,23 @@ jobs:
         with:
           node-version: '22'
       - name: Holdings, quotes and Site MCP unit/contract tests
-        run: node --test tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
+        run: node --test tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
+
+      - name: Install pinned disposable PostgreSQL engine for MCP/browser integration
+        run: npm install --prefix "$RUNNER_TEMP/holdings-pg" @electric-sql/pglite@0.6.2 --ignore-scripts
+      - name: Real SQL MCP and two-device sync integration
+        env:
+          HOLDINGS_PGLITE_MODULE: ${{ runner.temp }}/holdings-pg/node_modules/@electric-sql/pglite/dist/index.js
+        run: node --test tests/finance-holdings-write-integration.test.mjs
+
+      - name: Build original private Site candidate (no publish)
+        run: |
+          node scripts/build-finance-holdings-site-candidate.mjs "$RUNNER_TEMP/holdings-site-dist"
+          tar -czf "$RUNNER_TEMP/holdings-site-candidate.tar.gz" -C "$RUNNER_TEMP/holdings-site-dist" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finance-holdings-original-site-candidate
+          path: ${{ runner.temp }}/holdings-site-candidate.tar.gz
 
   holdings-deno:
     runs-on: ubuntu-24.04
@@ -76,8 +95,8 @@ jobs:
             sudo apt-get update -qq
             sudo apt-get install -y -qq postgresql-client
           fi
-      - name: Isolated upgrade, CAS, soft-delete, RLS and allowlist checks
+      - name: Isolated P1-P3 upgrade, receipts, CAS, RLS, tombstones and parallel replay
         run: |
-          psql -h 127.0.0.1 -U postgres -d finance_holdings_disposable -v ON_ERROR_STOP=1 \
-            -f finance/holdings/verification/p1-isolated-verify.sql | tee "$RUNNER_TEMP/holdings.log"
-          grep -q HOLDINGS_P1_ISOLATED_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
+          psql -h 127.0.0.1 -U postgres -d finance_holdings_disposable -v ON_ERROR_STOP=1 -f finance/holdings/verification/p3-isolated-verify.sql | tee "$RUNNER_TEMP/holdings.log"
+          grep -q HOLDINGS_P3_ISOLATED_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
+          bash finance/holdings/verification/p3-concurrent.sh

@@ -15,7 +15,7 @@ export async function readOwnerHoldings(admin,uid){
   if(!admin||typeof uid!=="string"||!uid)throw new Error("HOLDINGS_OWNER_REQUIRED");
   const query=fields=>admin.from("lizhi_finance_holdings").select(fields)
     .eq("user_id",uid).is("deleted_at",null).order("code",{ascending:true}).limit(MAX_ROWS+1);
-  let {data,error}=await query("id,code,name,shares,avg_cost,tax_category,updated_at");
+  let {data,error}=await query("id,code,name,shares,avg_cost,tax_category,version,updated_at");
   // Before the P1 versioning migration the tax column does not exist yet: read v1 columns.
   if(error&&undefinedColumn(error))({data,error}=await query("id,code,name,shares,avg_cost,updated_at"));
   if(error)throw new Error("HOLDINGS_CLOUD_READ_FAILED");
@@ -24,7 +24,7 @@ export async function readOwnerHoldings(admin,uid){
   return rows.map(row=>{
     const shares=Number(row.shares),avgCost=Number(row.avg_cost),taxCategory=row.tax_category??"auto";
     if(!CODE_RE.test(String(row.code))||!Number.isSafeInteger(shares)||shares<=0||!(avgCost>0)||!TAX.has(taxCategory))throw new Error("INVALID_HOLDING_DATA");
-    return {id:String(row.id),code:String(row.code),name:String(row.name||"").slice(0,40),shares,avgCost,taxCategory,updatedAt:row.updated_at};
+    return {id:String(row.id),code:String(row.code),name:String(row.name||"").slice(0,40),shares,avgCost,taxCategory,version:Number.isSafeInteger(Number(row.version))&&Number(row.version)>=1?Number(row.version):null,updatedAt:row.updated_at};
   });
 }
 
@@ -51,7 +51,7 @@ export async function holdingsReport({admin,uid,fetchQuotesImpl=fetchQuotes}){
   const s=summarize(holdings,quotes,fees);
   if(quoteStatus==="ok"&&s.partial)quoteStatus="partial";
   return {
-    holdings:s.rows.sort((a,b)=>(b.marketValue||0)-(a.marketValue||0)).map(r=>({code:r.code,name:r.name,etf:r.etf,tax_class:r.taxClass,tax_basis:r.taxBasis,shares:r.shares,avg_cost:r.avgCost,cost:r.cost,
+    holdings:s.rows.sort((a,b)=>(b.marketValue||0)-(a.marketValue||0)).map(r=>({id:r.id,version:holdings.find(h=>h.id===r.id)?.version??null,registered_name:holdings.find(h=>h.id===r.id)?.name??"",tax_category:r.taxCategory,code:r.code,name:r.name,etf:r.etf,tax_class:r.taxClass,tax_basis:r.taxBasis,shares:r.shares,avg_cost:r.avgCost,cost:r.cost,
       ...(r.hasQuote?{price:r.price,price_source:r.priceSource,prev_close:r.prevClose,market:r.market,quoted_at:r.quotedAt,market_value:r.marketValue,est_sell_fee:r.sellFee,est_sell_tax:r.sellTax,
         unrealized:r.unrealized,unrealized_pct:r.unrealizedPct,day_change:r.dayChange,day_change_pct:r.dayChangePct,weight_pct:r.weight}:{price:null,quote_missing_reason:failed.includes(r.code)?"quote_service_failed":"not_found"})})),
     totals:{count:s.count,priced_count:s.pricedCount,cost:s.pricedCost,market_value:s.marketValue,unrealized:s.unrealized,unrealized_pct:s.unrealizedPct,

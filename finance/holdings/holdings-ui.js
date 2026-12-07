@@ -33,7 +33,7 @@
     const s={loaded:false,loading:false,scope:undefined,holdings:[],unclaimed:[],conflicts:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",
       edit:null,draft:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,feeMeta:null,
       ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true,cloud:{state:cloud?"idle":"off",message:"",at:null}};
-    let timer=null;
+    let timer=null,syncTimer=null,syncBusy=false;
     const changed=()=>onChange();
     async function loadFees(){
       const meta=await store.getMeta(FEES_KEY,null);
@@ -51,16 +51,19 @@
       await loadFees();
       s.autoRefresh=(await store.getMeta("autoRefresh",true))!==false;
     }
-    async function cloudSync(){
-      if(!cloud)return;
-      s.cloud={...s.cloud,state:"syncing"};changed();
+    async function cloudSync(quiet=false){
+      if(!cloud||syncBusy)return;syncBusy=true;
+      const before=JSON.stringify([s.scope,s.holdings,s.unclaimed,s.conflicts,s.fees]),oldState=s.cloud.state;
+      try{
+      if(!quiet){s.cloud={...s.cloud,state:"syncing"};changed();}
       const result=await cloud.sync();
       await reloadScope();
       if(result?.state==="ok")s.cloud={state:"ok",message:"",at:result.at};
       else if(result?.state==="conflict")s.cloud={state:"conflict",message:"",at:result.at||s.cloud.at};
       else s.cloud={state:result?.state==="local"?"local":"error",message:result?.code||result?.errors?.[0]?.code||"",at:s.cloud.at};
       if(result?.pulled&&s.holdings.some(h=>!s.quotes[h.code]))void refresh({silent:true});
-      changed();
+      if(!quiet||oldState!==s.cloud.state||before!==JSON.stringify([s.scope,s.holdings,s.unclaimed,s.conflicts,s.fees]))changed();
+      }finally{syncBusy=false;}
     }
 
     async function load(){
@@ -93,13 +96,15 @@
       changed();
     }
     function schedule(){
-      clearInterval(timer);timer=null;
+      clearInterval(timer);clearInterval(syncTimer);timer=null;syncTimer=null;
+      if(s.active&&cloud)syncTimer=setInterval(async()=>{if(!globalThis.document?.hidden&&!s.edit&&!s.draft&&!s.deleteId)await cloudSync(true);},60000);
       if(s.active&&s.autoRefresh)timer=setInterval(()=>{if(marketOpen(now())&&!globalThis.document?.hidden)void refresh({silent:true});},REFRESH_MS);
     }
     function setActive(active){
       if(active===s.active)return;s.active=active;
       if(active&&!s.loaded)void load();
-      else if(active&&s.holdings.length&&(!s.fetchedAt||Date.now()-new Date(s.fetchedAt).getTime()>REFRESH_MS))void refresh({silent:true});
+      else if(active){void cloudSync();}
+      if(active&&s.holdings.length&&(!s.fetchedAt||Date.now()-new Date(s.fetchedAt).getTime()>REFRESH_MS))void refresh({silent:true});
       schedule();
     }
     function summary(){return Domain.summarize(s.holdings,s.quotes,s.fees);}
@@ -239,7 +244,7 @@
         ${sum.count?kpis(sum):""}
         <section class="finance-section fh-list"><div class="finance-section-head"><div><small>POSITIONS</small><h2>持股明細</h2></div></div>${rows(sum)}</section>
         ${insightCard(sum)}${feeCard()}
-        <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。登入後持股（代號、名稱、股數、成本）會同步到你的私人 Supabase，供 ChatGPT 理財工具唯讀查詢；備註只留在本機。不同帳號的持股在這台裝置上彼此分開。</p>`;
+        <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。登入後持股（代號、名稱、股數、成本）會同步到你的私人 Supabase，供本人授權的 ChatGPT 理財工具查詢與更新（持股寫入功能啟用後）；備註只留在本機。不同帳號的持股在這台裝置上彼此分開。</p>`;
     }
     return Object.freeze({render,submit,action,setActive,load,refresh,authChanged,state:()=>s});
   }
