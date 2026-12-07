@@ -98,6 +98,16 @@
   }
   function calculateTotalCreditCardLiabilities(cards=[],transactions=[]){return cards.reduce((sum,card)=>sum+calculateCreditCardOutstanding(card.id,transactions),0);}
   function calculateNetWorth(accounts=[],cards=[],transactions=[]){return calculateTotalAssets(accounts,transactions)-calculateTotalCreditCardLiabilities(cards,transactions);}
+  // Account balances must be cash-only. Holdings are quoted in TWD, not the configurable base currency.
+  function calculateAssetOverview(accounts=[],cards=[],transactions=[],valuation=null,currency="TWD"){
+    const accountAssets=calculateTotalAssets(accounts,transactions);
+    const liabilities=calculateTotalCreditCardLiabilities(cards,transactions);
+    const status=currency!=="TWD"?"currency":!valuation?"unavailable":
+      !valuation.count?"empty":!valuation.pricedCount?"unpriced":valuation.partial?"partial":"complete";
+    const holdingAssets=["partial","complete"].includes(status)?valuation.marketValue:null;
+    const assets=accountAssets+(holdingAssets??0);
+    return Object.freeze({accountAssets,holdingAssets,liabilities,assets,netWorth:assets-liabilities,status});
+  }
   function calculateCreditCardCycle(card,transactions=[],currentDate){
     const today=currentDate||new Date().toISOString().slice(0,10),month=today.slice(0,7),closingDay=Number(card?.closingDay),outstanding=calculateCreditCardOutstanding(card?.id,transactions),purchases=calculateMonthlyCreditCardPurchases(transactions,month,card?.id),payments=calculateMonthlyCreditCardPayments(transactions,month,card?.id);
     if(!Number.isSafeInteger(closingDay)||closingDay<1||closingDay>31)return Object.freeze({available:false,month,purchases,payments,outstanding,unbilled:null,billedUnpaid:null,paymentStatus:payments>0?(outstanding>0?"partial":"paid"):"unpaid"});
@@ -120,5 +130,5 @@
     return months.map(month=>({month,income:calculateMonthlyIncome(transactions,month),expense:calculateMonthlyExpense(transactions,month),balance:calculateMonthlyBalance(transactions,month)}));
   }
 
-  return Object.freeze({TRANSACTION_TYPES,ACCOUNT_TYPES,CATEGORY_TYPES,isValidDate,validateTransaction,calculateAccountBalance,calculateMonthlyIncome,calculateMonthlyExpense,calculateMonthlyCreditCardPurchases,calculateMonthlyCreditCardPayments,calculateMonthlyBalance,calculateCreditCardOutstanding,calculateTotalAssets,calculateTotalCreditCardLiabilities,calculateNetWorth,calculateCreditCardCycle,filterTransactionsByDateRange,summarizeExpensesByCategory,summarizeMonthlyTrend});
+  return Object.freeze({TRANSACTION_TYPES,ACCOUNT_TYPES,CATEGORY_TYPES,isValidDate,validateTransaction,calculateAccountBalance,calculateMonthlyIncome,calculateMonthlyExpense,calculateMonthlyCreditCardPurchases,calculateMonthlyCreditCardPayments,calculateMonthlyBalance,calculateCreditCardOutstanding,calculateTotalAssets,calculateTotalCreditCardLiabilities,calculateNetWorth,calculateAssetOverview,calculateCreditCardCycle,filterTransactionsByDateRange,summarizeExpensesByCategory,summarizeMonthlyTrend});
 });
