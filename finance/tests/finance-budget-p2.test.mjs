@@ -211,7 +211,7 @@ test("BU2-39 budget UI clears rows when identity changes",()=>{
 test("BU2-40 owner-aware DB v3 and secure backup are registered",()=>{
   const loader=read("loader.js"),storage=read("finance/storage/finance-db.js");
   assert.match(storage,/DB_VERSION=3/);
-  assert.match(loader,/finance\/storage\/finance-db\.js\?v=47/);
+  assert.match(loader,/finance\/storage\/finance-db\.js\?v=48/);
 });
 
 test("BU2-41 unauthenticated budget route never renders stale spending totals",()=>{
@@ -226,7 +226,7 @@ test("BU2-42 cloud adapter and reconciler load before candidate page",()=>{
  const loader=read("loader.js");
  assert.ok(loader.indexOf("budget-cloud-store.js?v=1")>0);
  assert.ok(loader.indexOf("budget-cloud-store.js?v=1")<loader.indexOf("budget-sync.js?v=1"));
- assert.ok(loader.indexOf("budget-sync.js?v=1")<loader.indexOf("finance/pages/home.js?v=76"));
+ assert.ok(loader.indexOf("budget-sync.js?v=1")<loader.indexOf("finance/pages/home.js?v=77"));
 });
 test("BU2-43 approved production rollout enables cloud sync with fail-closed Auth gate",()=>{
  const home=read("finance/pages/home.js");

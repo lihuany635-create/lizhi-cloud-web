@@ -27,7 +27,8 @@
       if(busy)return status;if(!force&&!isCloud(scope))return status;
       busy=true;if(!quiet)emit({state:"syncing",error:null});
       try{
-        const remoteRows=await store.list(),remote=new Map(remoteRows.map(row=>[keyOf(row.kind,row.id),row])),localRows=new Map(),uploads=[];let applied=0,deferred=0;
+        const remoteRows=await store.list();if(remoteRows.ownerId&&storage.sync.bindOwner)await storage.sync.bindOwner(remoteRows.ownerId);
+        const remote=new Map(remoteRows.map(row=>[keyOf(row.kind,row.id),row])),localRows=new Map(),uploads=[];let applied=0,deferred=0;
         for(const kind of ORDER)for(const row of await storage.sync.list(kind))localRows.set(keyOf(kind,row.id),{kind,record:row});
         for(const kind of ORDER){
           const ids=new Set();for(const item of localRows.values())if(item.kind===kind)ids.add(item.record.id);for(const row of remoteRows)if(row.kind===kind)ids.add(row.id);
@@ -36,12 +37,30 @@
             if(local&&!cloud){uploads.push({kind,record:local});continue;}
             if(!local&&cloud){if(kind==="transactions"&&!await storage.sync.referencesPresent(cloud.payload)){deferred+=1;continue;}await storage.sync.put(kind,cloud.payload);applied+=1;continue;}
             if(!local||!cloud)continue;
+            if(kind==="accounts"&&cloud.payload.version){
+              if((local.version??0)!==cloud.payload.version||!local.accountDirty){
+                if(local.accountDirty||(local.version==null&&!sameRecord(local,cloud.payload))){
+                  if(!storage.settings?.set)throw Object.assign(new Error("ACCOUNTS_CONFLICT_STORE_REQUIRED"),{code:"ACCOUNTS_CONFLICT_STORE_REQUIRED"});
+                  await storage.settings.set("account-conflict:"+(local.accountOwner||"unclaimed")+":"+id,{local,remote:cloud.payload,at:Date.now()});deferred+=1;
+                }
+                await storage.sync.put(kind,cloud.payload);applied+=1;continue;
+              }
+              uploads.push({kind,record:local});continue;
+            }
             if(sameRecord(local,cloud.payload))continue;
             if(!isPristineSystemCategory(kind,local)&&compare(local,cloud)>=0)uploads.push({kind,record:local});
             else{if(kind==="transactions"&&!await storage.sync.referencesPresent(cloud.payload)){deferred+=1;continue;}await storage.sync.put(kind,cloud.payload);applied+=1;}
           }
         }
-        if(uploads.length)await store.upsert(uploads);
+        if(uploads.length){const saved=await store.upsert(uploads);for(const row of saved||[])if(row.kind==="accounts"&&row.payload){
+          const sent=uploads.find(e=>e.kind==="accounts"&&e.record.id===row.id)?.record;
+          const latest=await storage.sync.get?.("accounts",row.id);
+          if(latest?.accountDirty&&latest.accountRequestId!==sent?.accountRequestId){
+            if(!storage.settings?.set)throw Object.assign(new Error("ACCOUNTS_CONFLICT_STORE_REQUIRED"),{code:"ACCOUNTS_CONFLICT_STORE_REQUIRED"});
+            await storage.settings.set("account-conflict:"+(latest.accountOwner||"unclaimed")+":"+row.id,{local:latest,remote:row.payload,at:Date.now()});deferred+=1;
+          }
+          await storage.sync.put(row.kind,row.payload,{expectedRequestId:sent?.accountRequestId});applied+=1;
+        }}
         settle({state:deferred?"pending":"synced",lastSyncedAt:Date.now(),error:null,pending:0,deferred},quiet);return Object.freeze({ok:true,uploaded:uploads.length,applied,deferred,status});
       }catch(error){settle({state:"error",error:{code:String(error?.code||"SYNC_FAILED"),message:"本機帳本已保留，雲端同步暫時失敗。"}},quiet);return Object.freeze({ok:false,error:status.error,status});}
       finally{busy=false;}

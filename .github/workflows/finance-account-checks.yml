@@ -1,0 +1,66 @@
+name: Finance Account Management Candidate
+on:
+  pull_request:
+    paths:
+      - 'finance/**'
+      - 'supabase/functions/lizhi-finance-site-mcp/**'
+      - 'tests/finance-account*.test.mjs'
+      - 'scripts/build-finance-account-site-candidate.mjs'
+      - '.github/workflows/finance-account-checks.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: finance-accounts-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+jobs:
+  account-regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix "$RUNNER_TEMP/account-pg" --ignore-scripts @electric-sql/pglite@0.6.2 fake-indexeddb@6.2.4
+      - name: All existing and account tests with isolated SQL and IndexedDB
+        env:
+          ACCOUNTS_PGLITE_MODULE: ${{ runner.temp }}/account-pg/node_modules/@electric-sql/pglite/dist/index.js
+          HOLDINGS_PGLITE_MODULE: ${{ runner.temp }}/account-pg/node_modules/@electric-sql/pglite/dist/index.js
+          ACCOUNTS_IDB_MODULE: ${{ runner.temp }}/account-pg/node_modules/fake-indexeddb/build/esm/index.js
+        run: node --test tests/*.test.mjs finance/tests/*.test.mjs
+      - name: Build original private Site candidate only
+        run: |
+          node scripts/build-finance-account-site-candidate.mjs "$RUNNER_TEMP/account-site-dist"
+          tar -czf "$RUNNER_TEMP/finance-account-site-candidate.tar.gz" -C "$RUNNER_TEMP/account-site-dist" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finance-account-original-site-candidate
+          path: ${{ runner.temp }}/finance-account-site-candidate.tar.gz
+  account-postgres-concurrent:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: isolated-only
+          POSTGRES_DB: finance_account_isolated
+        ports:
+          - 54322:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 54322
+      PGDATABASE: finance_account_isolated
+      PGUSER: postgres
+      PGPASSWORD: isolated-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash finance/accounts/verification/concurrent.sh

@@ -60,6 +60,9 @@ Deno.serve(request=>{
     verifyGoalsOwner:()=>verifyGoalsOwnerAccount(
       db,ownerUid,Deno.env.get("LIZHI_FINANCE_SITE_OWNER_EMAIL")||""
     ),
+    accountToolsEnabled:Deno.env.get("LIZHI_FINANCE_ACCOUNTS_MCP_ENABLED")==="true",
+    accountWritesEnabled:Deno.env.get("LIZHI_FINANCE_ACCOUNTS_WRITES_ENABLED")==="true",
+    verifyAccountsOwner:()=>verifyGoalsOwnerAccount(db,ownerUid,Deno.env.get("LIZHI_FINANCE_SITE_OWNER_EMAIL")||""),
     // P2 holdings tools (read-only): fail closed unless explicitly enabled; same live owner check.
     holdingsToolsEnabled:Deno.env.get("LIZHI_FINANCE_HOLDINGS_MCP_ENABLED")==="true",
     holdingsWritesEnabled:Deno.env.get("LIZHI_FINANCE_HOLDINGS_WRITES_ENABLED")==="true",

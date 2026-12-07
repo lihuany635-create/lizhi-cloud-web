@@ -1,0 +1,1055 @@
+[
+  {
+    "name": "finance_status",
+    "description": "Read owner-scoped cloud Finance snapshot counts. Local unsynced data excluded.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_accounts",
+    "description": "Read owner-scoped account balances computed from the synchronized Finance ledger.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_cards",
+    "description": "Read owner-scoped credit card unpaid balances, excluding full card numbers.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_month_summary",
+    "description": "Read YYYY-MM income, expenses, card spending and card payments separately; card payment never doubles expenses.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        }
+      },
+      "required": [
+        "month"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_recent_transactions",
+    "description": "Read 1-20 recent transactions, without notes or full card numbers.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        },
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_references",
+    "description": "List active account, card and category IDs and names from the owner-owned synced ledger; use before creating a transaction. No PIN/card numbers/notes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_create_transaction",
+    "description": "Immediately create one owner-owned transaction in the persistent cloud ledger, independent of browser or PC. User must have explicitly requested the entry. Supply a new UUID request_id for each distinct intent; retry same UUID only to resolve uncertain receipt. Five types: income, expense, transfer, credit_card_purchase, credit_card_payment. Payment is not an expense; overpayments are rejected.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "transaction": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "income",
+                "expense",
+                "transfer",
+                "credit_card_purchase",
+                "credit_card_payment"
+              ]
+            },
+            "amount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "date": {
+              "type": "string",
+              "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$"
+            },
+            "accountId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "fromAccountId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "toAccountId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "creditCardId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "categoryId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "note": {
+              "type": "string",
+              "maxLength": 240
+            }
+          },
+          "required": [
+            "type",
+            "amount",
+            "date"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "request_id",
+        "transaction"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_budget_summary",
+    "description": "Read the owner's budget, spending, remaining amount and 80%/100% alerts for a YYYY-MM month. Zero is a configured budget; null means unset. Only the already-synced cloud ledger is counted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "TWD"
+          ]
+        }
+      },
+      "required": [
+        "month"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_budget_categories",
+    "description": "Read the owner's monthly expense category budgets and spending totals (no transaction notes). Use to get category IDs before setting a category budget.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "TWD"
+          ]
+        }
+      },
+      "required": [
+        "month"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_budget_set",
+    "description": "Create, update or soft-remove one monthly total/category budget on the existing owner-verified cloud ledger. Require an explicit user request. For new budgets use expected_version=0; for edits/removal first read current version. Repeat same request_id only for uncertain receipts; changing the payload under an old request_id is rejected. Does not create a real transaction.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "TWD"
+          ]
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "total",
+            "category"
+          ]
+        },
+        "category_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "set",
+            "remove"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "request_id",
+        "month",
+        "scope",
+        "action",
+        "expected_version"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_goals_month_report",
+    "description": "Read this owner's planned savings, investment cash and protected funds separately from expense budgets. No bank verification implied.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        }
+      },
+      "required": [
+        "month"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_goals_salary_get",
+    "description": "Read this owner's monthly estimated salary allocation plan; no account balances or transactions included.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        }
+      },
+      "required": [
+        "month"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "finance_goals_salary_set",
+    "description": "Set or soft-remove a complete 8-line salary allocation plan; does not transfer money or create expense transactions. Requires explicit user approval, stable request_id and expected_version.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "set",
+            "remove"
+          ]
+        },
+        "estimated_income": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "lines": {
+          "type": "array",
+          "minItems": 8,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "category": {
+                "type": "string",
+                "enum": [
+                  "food",
+                  "daily",
+                  "transport",
+                  "savings",
+                  "investible_cash",
+                  "rent_reserve",
+                  "insurance_reserve",
+                  "credit_card_reserve"
+                ]
+              },
+              "amount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "accountRole": {
+                "type": "string"
+              },
+              "accountId": {
+                "anyOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 160
+                  }
+                ]
+              }
+            },
+            "required": [
+              "category",
+              "amount",
+              "accountRole",
+              "accountId"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "month",
+        "request_id",
+        "expected_version",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_goals_goal_set",
+    "description": "Create/update/soft-disable a savings, investible cash or protected rent/insurance goal. Never moves bank money. Requires explicit user instruction and request id.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "goal_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "create",
+            "update",
+            "remove"
+          ]
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "savings",
+            "investible_cash",
+            "sinking_fund"
+          ]
+        },
+        "target_amount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "account_id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            }
+          ]
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "rent",
+            "insurance"
+          ]
+        },
+        "cadence_months": {
+          "type": "integer",
+          "enum": [
+            3,
+            12
+          ]
+        },
+        "due_amount": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          ]
+        },
+        "due_month": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+            }
+          ]
+        }
+      },
+      "required": [
+        "month",
+        "goal_id",
+        "request_id",
+        "expected_version",
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_goals_allocation_set",
+    "description": "Append an owner-authorized reservation or release of a uniquely identified source slice. No per-action passkey or confirmation flag; never moves real funds.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "month": {
+          "type": "string",
+          "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+        },
+        "goal_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "allocate",
+            "release"
+          ]
+        },
+        "amount": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "source_reference": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        }
+      },
+      "required": [
+        "month",
+        "goal_id",
+        "request_id",
+        "action",
+        "amount",
+        "source_reference"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_holdings",
+    "description": "Read the owner's Taiwan stock holdings synced from 立之理財管家 with live TWSE quotes: market value, estimated sell fee/tax (owner's saved fee settings and per-holding tax class), unrealized P/L, today's change and weights. Holdings without a quote are listed with price=null and excluded from totals (never valued at 0); check quote_coverage and partial_valuation. Read-only; not investment advice.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "finance_stock_quotes",
+    "description": "Look up live TWSE/TPEx quotes for 1-10 Taiwan stock or ETF codes (e.g. 2330, 0050, 00679B). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "codes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9]{4,6}[A-Za-z]?$"
+          }
+        }
+      },
+      "required": [
+        "codes"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "finance_holding_create",
+    "description": "Register one holding only on the owner's explicit instruction. This does not buy shares or debit the ledger. Use a unique request_id; reuse it only to resolve an uncertain receipt. No private notes accepted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[0-9]{4,6}[A-Za-z]?$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "shares": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000000
+        },
+        "avg_cost": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000,
+          "multipleOf": 0.0001
+        },
+        "tax_category": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "stock",
+            "etf",
+            "exempt"
+          ]
+        }
+      },
+      "required": [
+        "request_id",
+        "code",
+        "shares",
+        "avg_cost",
+        "tax_category"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_holding_update",
+    "description": "Edit specified holding fields only on explicit owner instruction. First read finance_holdings for holding_id and version. CAS rejects stale versions. No bank, trading, ledger or private-note changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "holding_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        },
+        "fields": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "pattern": "^[0-9]{4,6}[A-Za-z]?$"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 40
+            },
+            "shares": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000000
+            },
+            "avg_cost": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000000,
+              "multipleOf": 0.0001
+            },
+            "tax_category": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "stock",
+                "etf",
+                "exempt"
+              ]
+            }
+          },
+          "required": [],
+          "additionalProperties": false,
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "request_id",
+        "holding_id",
+        "expected_version",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_holding_delete",
+    "description": "Soft-delete only the exact holding identified by the owner. First read finance_holdings and match the owner's intended holding to its unique ID and version; clarify if ambiguous. No hard deletion, sale or ledger entry. No extra Passkey required.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "holding_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        }
+      },
+      "required": [
+        "request_id",
+        "holding_id",
+        "expected_version"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true
+    }
+  },
+  {
+    "name": "finance_account_create",
+    "description": "僅依本人明確指令管理指定帳戶；先查 ID／版本，唯一 request_id 防重、CAS 與寫入讀回。刪除是軟刪，保留交易；不執行轉帳或異動帳本。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "cash",
+            "bank",
+            "postal",
+            "ewallet",
+            "other"
+          ]
+        },
+        "bankName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "includeInAssets": {
+          "type": "boolean"
+        },
+        "initialBalance": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000000
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      },
+      "required": [
+        "request_id",
+        "name",
+        "type",
+        "initialBalance",
+        "currency",
+        "includeInAssets"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "finance_account_update",
+    "description": "僅依本人明確指令管理指定帳戶；先查 ID／版本，唯一 request_id 防重、CAS 與寫入讀回。刪除是軟刪，保留交易；不執行轉帳或異動帳本。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        "account_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 60
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "cash",
+                "bank",
+                "postal",
+                "ewallet",
+                "other"
+              ]
+            },
+            "bankName": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "includeInAssets": {
+              "type": "boolean"
+            }
+          }
+        }
+      },
+      "required": [
+        "request_id",
+        "account_id",
+        "expected_version",
+        "fields"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "finance_account_delete",
+    "description": "僅依本人明確指令管理指定帳戶；先查 ID／版本，唯一 request_id 防重、CAS 與寫入讀回。刪除是軟刪，保留交易；不執行轉帳或異動帳本。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        "account_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        }
+      },
+      "required": [
+        "request_id",
+        "account_id",
+        "expected_version"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "finance_account_restore",
+    "description": "僅依本人明確指令管理指定帳戶；先查 ID／版本，唯一 request_id 防重、CAS 與寫入讀回。刪除是軟刪，保留交易；不執行轉帳或異動帳本。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        "account_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        }
+      },
+      "required": [
+        "request_id",
+        "account_id",
+        "expected_version"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "finance_account_archive",
+    "description": "僅依本人明確指令管理指定帳戶；先查 ID／版本，唯一 request_id 防重、CAS 與寫入讀回。刪除是軟刪，保留交易；不執行轉帳或異動帳本。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        },
+        "account_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740990
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "request_id",
+        "account_id",
+        "expected_version",
+        "archived"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "finance_account_list",
+    "description": "雲端同步快照：列出帳戶 ID、版本、狀態、重算餘額、資產納入與關聯數；不含私人備註。",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "active",
+            "archived",
+            "deleted",
+            "all"
+          ]
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+]
