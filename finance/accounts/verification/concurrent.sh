@@ -23,7 +23,7 @@ psql -X -At -v ON_ERROR_STOP=1 -c "$cas1" > "$work/c" 2>&1 & pid1=$!
 psql -X -At -v ON_ERROR_STOP=1 -c "$cas2" > "$work/d" 2>&1 & pid2=$!
 set +e; wait "$pid1"; s1=$?; wait "$pid2"; s2=$?; set -e
 [[ "$s1" -eq 0 && "$s2" -ne 0 || "$s2" -eq 0 && "$s1" -ne 0 ]]
-rg -q 'ACCOUNTS_VERSION_CONFLICT' "$work/c" "$work/d"
+grep -q 'ACCOUNTS_VERSION_CONFLICT' "$work/c" "$work/d"
 # A transaction waiting behind archive must see the archived state after acquiring the lock.
 psql -X -At -v ON_ERROR_STOP=1 -c "begin; select public.lizhi_finance_account_write('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-000000000004','archive','$aid',2,'{\"archived\":true}'); select pg_sleep(1); commit;" > "$work/archive" & pid1=$!
 # Wait until the archive transaction holds its lock; no timing-only success claim.
@@ -36,5 +36,5 @@ done
 set +e
 psql -X -At -v ON_ERROR_STOP=1 -c "insert into public.lizhi_finance_records(user_id,kind,id,payload) values('11111111-1111-4111-8111-111111111111','transactions','archived-race','{\"type\":\"expense\",\"amount\":1,\"accountId\":\"$aid\"}');" > "$work/tx" 2>&1
 s1=$?; set -e; wait "$pid1"
-[[ "$s1" -ne 0 ]]; rg -q 'ACCOUNTS_INACTIVE_REFERENCE' "$work/tx"
+[[ "$s1" -ne 0 ]]; grep -q 'ACCOUNTS_INACTIVE_REFERENCE' "$work/tx"
 echo ACCOUNT_CONCURRENT_REPLAY_CAS_ARCHIVE_PASS
