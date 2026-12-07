@@ -4,7 +4,7 @@ const SAFE=new Set(["HOLDINGS_INVALID_ARGS","HOLDINGS_NOT_FOUND","HOLDINGS_VERSI
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 function safeRow(row){
  if(!row||typeof row.id!=="string"||!row.id||!Number.isSafeInteger(Number(row.version))||Number(row.version)<1||
- !/^[0-9]{4,6}[A-Z]?$/.test(row.code||"")||!Number.isSafeInteger(Number(row.shares))||Number(row.shares)<1||
+ !/^(?:[0-9]{4,6}[A-Z]?|US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?)$/.test(row.code||"")||!Number.isSafeInteger(Number(row.shares))||Number(row.shares)<1||
  !(Number(row.avg_cost)>0)||!["auto","stock","etf","exempt"].includes(row.tax_category))return null;
  return Object.fromEntries(HOLDING_RECEIPT_FIELDS.split(",").map(k=>[k,row[k]??null]));
 }

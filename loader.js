@@ -56,15 +56,15 @@
   "./finance/budget/budget-defaults.js?v=1",
   "./finance/budget/budget-sync.js?v=1",
   "./finance/budget/budget-ui.js?v=3",
-  "./finance/holdings/holdings-domain.js?v=3",
-  "./finance/holdings/holdings-store.js?v=3",
-  "./finance/holdings/holdings-cloud-sync.js?v=3",
-  "./finance/holdings/holdings-quotes.js?v=4",
-  "./finance/holdings/holdings-ui.js?v=8",
+  "./finance/holdings/holdings-domain.js?v=5",
+  "./finance/holdings/holdings-store.js?v=4",
+  "./finance/holdings/holdings-cloud-sync.js?v=4",
+  "./finance/holdings/holdings-quotes.js?v=5",
+  "./finance/holdings/holdings-ui.js?v=10",
   "./finance/goals/p3-goals-ui.js?v=1",
   "./finance/goals/p5-goals-ui.js?v=2",
   "./finance/goals/p6-browser-client.js?v=1",
-  "./finance/pages/home.js?v=77"
+  "./finance/pages/home.js?v=78"
  ],
  "knowledge": [
   "./knowledge/domain/knowledge-model.js?v=16",

@@ -1,13 +1,13 @@
 // P2 CANDIDATE: two READ-ONLY holdings tools appended to the existing private Finance Site.
 // No owner/user id in any schema (the Edge uses its fixed, verified owner). No writes, no trading.
 const object=(props={},required=[])=>({type:"object",properties:props,required,additionalProperties:false});
-const CODE="^[0-9]{4,6}[A-Za-z]?$";
+const CODE="^(?:[0-9]{4,6}[A-Za-z]?|[Uu][Ss]:[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$";
 export const FINANCE_HOLDINGS_TOOLS=Object.freeze([
   {name:"finance_holdings",
-    description:"Read the owner's Taiwan stock holdings synced from 立之理財管家 with live TWSE quotes: market value, estimated sell fee/tax (owner's saved fee settings and per-holding tax class), unrealized P/L, today's change and weights. Holdings without a quote are listed with price=null and excluded from totals (never valued at 0); check quote_coverage and partial_valuation. Read-only; not investment advice.",
+    description:"Read the owner's Taiwan and U.S. stock holdings synced from 立之理財管家 with live TWSE quotes: market value, estimated sell fee/tax (owner's saved fee settings and per-holding tax class), unrealized P/L, today's change and weights. Holdings without a quote are listed with price=null and excluded from totals (never valued at 0); check quote_coverage and partial_valuation. Read-only; not investment advice.",
     inputSchema:object(),annotations:{readOnlyHint:true,openWorldHint:true}},
   {name:"finance_stock_quotes",
-    description:"Look up live TWSE/TPEx quotes for 1-10 Taiwan stock or ETF codes (e.g. 2330, 0050, 00679B). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
+    description:"Look up live TWSE/TPEx quotes for 1-10 Taiwan or U.S. symbols (e.g. 2330, 0050, US:AAPL). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
     inputSchema:object({codes:{type:"array",minItems:1,maxItems:10,uniqueItems:true,items:{type:"string",pattern:CODE}}},["codes"]),
     annotations:{readOnlyHint:true,openWorldHint:true}}
 ]);

@@ -106,7 +106,7 @@ const respond=(body,status,origin,extra={})=>Response.json(body,{status,headers:
 
 // verifyUser(token) -> {id, allowed} or throws. Access requires the DB allowlist (lizhi_web_is_allowed:
 // owner email, no third-party OAuth client) and, when LIZHI_FINANCE_QUOTES_OWNER_UID is set, that exact UID.
-export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=fetch,cache=new Map(),now=()=>Date.now()}){
+export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=fetch,cache=new Map(),now=()=>Date.now(),normalize=normalizeCodes,fetchMarketQuotes=null}){
   const origin=request.headers.get("origin")||"";
   if(origin&&!ALLOWED_ORIGINS.includes(origin))return respond({ok:false,error:{code:"ORIGIN_NOT_ALLOWED"}},403,"");
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...corsHeaders(origin),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Max-Age":"600"}});
@@ -120,13 +120,13 @@ export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=
     const text=await request.text();
     if(text.length>4096)throw new QuoteError(413,"BODY_TOO_LARGE");
     let body;try{body=JSON.parse(text);}catch{throw new QuoteError(400,"INVALID_JSON");}
-    const codes=normalizeCodes(body?.codes);
+    const codes=normalize(body?.codes);
     // Short shared cache: MIS refreshes every ~5s and rate-limits aggressive callers.
     const key=codes.slice().sort().join(","),hit=cache.get(key);
     if(hit&&now()-hit.at<10000)return respond({ok:true,...hit.value,cached:true},200,origin);
-    const value=await fetchQuotes(codes,{fetchImpl});
+    const value=await (fetchMarketQuotes?fetchMarketQuotes(codes):fetchQuotes(codes,{fetchImpl}));
     // Never cache a partial result: a failed batch should be retried on the next refresh.
-    if(!value.failed.length)cache.set(key,{at:now(),value});
+    if(!value.failed.length&&Object.values(value.quotes).every(q=>q.currency!=="USD"||q.fx))cache.set(key,{at:now(),value});
     if(cache.size>200)cache.delete(cache.keys().next().value);
     return respond({ok:true,...value,cached:false},200,origin);
   }catch(error){

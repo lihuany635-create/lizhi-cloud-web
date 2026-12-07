@@ -263,11 +263,11 @@ const FinanceHome=(()=>{
     if(includeAssets){
       const valuation=holdings.assetValuation(),state=holdings.state();
       const {accountAssets,holdingAssets,assets,liabilities,netWorth,status}=FinanceDomain.calculateAssetOverview(ui.accounts,ui.cards,ui.transactions,valuation,setting("baseCurrency","TWD"));
-      const hints={currency:"持股是新台幣，未換匯不併計",unavailable:state.loading?"載入持股中，暫未併計":"持股未能載入，暫未併計",unpriced:"持股無報價，未併計",empty:"尚無持股",partial:`部分估值：${valuation?.pricedCount}／${valuation?.count} 檔有報價`,complete:"依最新可用報價"};
+      const hints={currency:"持股是新台幣，未換匯不併計",unavailable:state.loading?"載入持股中，暫未併計":"持股未能載入，暫未併計",unpriced:"持股無報價，未併計",empty:"尚無持股",partial:`部分估值：${valuation?.pricedCount}／${valuation?.count} 檔有報價`,complete:"依最新可用報價與匯率"};
       const quoteWarning=holdingAssets!==null&&state.quoteError?"；部分報價可能為上次取得":"";
       const syncWarning=["error","conflict"].includes(state.cloud.state);
       const isPartial=["unavailable","unpriced","partial","currency"].includes(status)||syncWarning;
-      items=[["總資產",assets,"wallet",isPartial?"部分估值，詳見持股市值":"計入帳戶餘額與持股市值"],["帳戶資產",accountAssets,"wallet","投資帳戶只應列入現金餘額"],["持股市值",status==="empty"?0:holdingAssets,"balance",hints[status]+quoteWarning+(syncWarning?"；持股同步未完成":"")],["信用卡未繳",liabilities,"expense","卡片負債"],["淨資產",netWorth,netWorth<0?"expense":"balance",isPartial?"部分估值 − 卡片負債":"資產 − 卡片負債"],...monthly];
+      items=[["總資產",assets,"wallet",isPartial?"部分估值，詳見持股市值":"計入帳戶餘額與持股市值"],["帳戶資產",accountAssets,"wallet","投資帳戶只列現金；手動估值帳戶勿重複納入"],["持股市值",status==="empty"?0:holdingAssets,"balance",hints[status]+quoteWarning+(syncWarning?"；持股同步未完成":"")],["信用卡未繳",liabilities,"expense","卡片負債"],["淨資產",netWorth,netWorth<0?"expense":"balance",isPartial?"部分估值 − 卡片負債":"資產 − 卡片負債"],...monthly];
     }
     return `<div class="finance-stats ${includeAssets?"expanded":""}">${items.map(([label,value,kind,hint])=>`<article class="finance-kpi ${kind}"><div><small>${label}</small><span>${esc(hint)}</span></div><strong>${value===null?"—":money(value)}</strong></article>`).join("")}</div>`;
   }
