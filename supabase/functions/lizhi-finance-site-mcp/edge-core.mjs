@@ -1,3 +1,5 @@
+import {FINANCE_HOLDING_WRITE_TOOLS,validateFinanceHoldingWrite} from "./finance-holdings-write-contract.mjs";
+import {executeFinanceHoldingWrite} from "./finance-holdings-write-edge.mjs";
 import {FINANCE_SITE_TOOLS,validateFinanceSiteTool,FINANCE_UI_SITE_TOOLS,validateFinanceUiTool,FINANCE_CLOUD_TOOLS,validateFinanceCloudTool} from "./site-contract.mjs";
 import {FINANCE_BUDGET_TOOLS,validateFinanceBudgetTool} from "./finance-budget-contract.mjs";
 import {executeFinanceBudget} from "./finance-budget-edge.mjs";
@@ -139,11 +141,11 @@ function calculate(name,args,b) {
  *  verifyBearer?:(supplied:string,expected:string)=>Promise<boolean>|boolean,
  *  goalToolsEnabled?:boolean,goalWritesEnabled?:boolean,
  *  verifyGoalsOwner?:(()=>Promise<boolean>|boolean)|null,
- *  holdingsToolsEnabled?:boolean,verifyHoldingsOwner?:(()=>Promise<boolean>|boolean)|null,
+ *  holdingsToolsEnabled?:boolean,holdingsWritesEnabled?:boolean,verifyHoldingsOwner?:(()=>Promise<boolean>|boolean)|null,
  *  fetchQuotesImpl?:Function}} options
  */
 export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBearer=equal,goalToolsEnabled=false,goalWritesEnabled=false,verifyGoalsOwner=null,
-  holdingsToolsEnabled=false,verifyHoldingsOwner=null,fetchQuotesImpl=undefined}) {
+  holdingsToolsEnabled=false,holdingsWritesEnabled=false,verifyHoldingsOwner=null,fetchQuotesImpl=undefined}) {
   if(req.headers.has("origin"))return json({error:"BROWSER_ORIGIN_NOT_ALLOWED"},403);
   if(req.method!=="POST")return json({error:"POST_ONLY"},405);
   if(!HEX.test(token||"")||!UUID.test(ownerUid||"")||!db?.from)
@@ -163,7 +165,7 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
   if(frame.method==="initialize")return rpc(requestId,{protocolVersion:"2025-06-18",
     capabilities:{tools:{listChanged:false}},serverInfo:{name:"lizhi-finance-private-site",version:"0.1.0"}});
   if(frame.method==="ping")return rpc(requestId,{});
-  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled?FINANCE_HOLDINGS_TOOLS:[])]});
+  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[])]});
   if(frame.method!=="tools/call")return err(requestId,-32601,"Method unavailable");
   const p=frame.params;
   if(!obj(p)||typeof p.name!=="string")return err(requestId,-32602,"Invalid tool call");
@@ -198,7 +200,7 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
       return fail(requestId,allowed.has(String(error?.code))?String(error.code):"GOALS_DEPENDENCY_UNAVAILABLE");
     }
   }
-  if(FINANCE_HOLDINGS_TOOLS.some(t=>t.name===p.name)){
+  if([...FINANCE_HOLDINGS_TOOLS,...FINANCE_HOLDING_WRITE_TOOLS].some(t=>t.name===p.name)){
     // P2 candidate, read-only. Disabled unless the deployment flag is set; like Goals, the Edge
     // re-verifies the configured owner's live Auth account on every call (Site bearer alone is not enough).
     if(holdingsToolsEnabled!==true)return fail(requestId,"HOLDINGS_NOT_CONNECTED");
@@ -206,9 +208,11 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
     let activeOwner=false;
     try{activeOwner=await verifyHoldingsOwner()===true}catch{activeOwner=false}
     if(!activeOwner)return fail(requestId,"HOLDINGS_OWNER_NOT_AUTHORIZED");
-    const validated=validateFinanceHoldingsTool(p.name,p.arguments??{});
+    const write=FINANCE_HOLDING_WRITE_TOOLS.some(t=>t.name===p.name);
+    if(write&&holdingsWritesEnabled!==true)return fail(requestId,"HOLDINGS_WRITES_DISABLED");
+    const validated=write?validateFinanceHoldingWrite(p.name,p.arguments??{}):validateFinanceHoldingsTool(p.name,p.arguments??{});
     if(!validated.ok)return fail(requestId,validated.code);
-    try{return success(requestId,await executeFinanceHoldings({db,owner:ownerUid,fetchQuotesImpl},p.name,validated.args));}
+    try{return success(requestId,await (write?executeFinanceHoldingWrite:executeFinanceHoldings)({db,owner:ownerUid,fetchQuotesImpl},p.name,validated.args));}
     catch(error){return fail(requestId,String(error?.code||"HOLDINGS_DEPENDENCY_UNAVAILABLE"));}
   }
   if(FINANCE_BUDGET_TOOLS.some(t=>t.name===p.name)){

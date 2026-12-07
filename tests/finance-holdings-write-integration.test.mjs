@@ -1,0 +1,81 @@
+// Real isolated PostgreSQL (PGlite), never Supabase. CI pins the test-only package.
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import {createRequire} from "node:module";
+import {fileURLToPath} from "node:url";
+import {executeFinanceHoldingWrite} from "../supabase/functions/lizhi-finance-site-mcp/finance-holdings-write-edge.mjs";
+import {validateFinanceHoldingWrite} from "../supabase/functions/lizhi-finance-site-mcp/finance-holdings-write-contract.mjs";
+import {holdingsReport} from "../supabase/functions/_shared/finance-holdings-mcp.mjs";
+const require=createRequire(import.meta.url),Store=require("../finance/holdings/holdings-store.js"),Cloud=require("../finance/holdings/holdings-cloud-sync.js");
+const root=fileURLToPath(new URL("..",import.meta.url));
+function expand(file){return fs.readFileSync(file,"utf8").split("\n").map(l=>l.startsWith("\\ir ")?expand(path.resolve(path.dirname(file),l.slice(4).trim())):l.startsWith("\\")?"":l).join("\n");}
+const A="11111111-1111-4111-8111-111111111111",B="22222222-2222-4222-8222-222222222222";
+// Limited test adapter. Each browser operation uses its own authenticated RLS transaction.
+function client(pg,owner=null){
+ const run=fn=>pg.transaction(async tx=>{
+  await tx.exec(owner?"set local role authenticated":"set local role service_role");
+  if(owner){await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[owner]);await tx.exec("set local \"test.allowed\"='true'");}
+  return fn(tx);
+ });
+ return {auth:{getUser:async()=>({data:{user:{id:owner}},error:null})},
+  async rpc(name,args){assert.equal(name,"lizhi_finance_holding_write");try{const r=await run(tx=>tx.query("select public.lizhi_finance_holding_write($1,$2,$3,$4,$5,$6::jsonb) as value",[args.p_owner,args.p_request_id,args.p_action,args.p_holding_id,args.p_expected_version,JSON.stringify(args.p_fields)]));return {data:r.rows[0].value,error:null};}catch(e){return {data:null,error:{code:e.code,message:e.message}};}},
+  from(table){assert.ok(["lizhi_finance_holdings","lizhi_finance_holdings_settings"].includes(table));
+   let mode="select",cols="*",payload,filters=[],order="",single=false,limit="";
+   const id=k=>{assert.match(k,/^[a-z_]+$/);return '"'+k+'"'};
+   const q={select(c){cols=c;assert.match(c,/^[a-z_,]+$/);return q},eq(k,v){filters.push([k,"=",v]);return q},is(k,v){assert.equal(v,null);filters.push([k,"is",v]);return q},
+    order(k){order=" order by "+id(k);return q},range(a,b){assert.ok(Number.isInteger(a)&&Number.isInteger(b));limit=` limit ${b-a+1} offset ${a}`;return q},limit(n){assert.ok(Number.isInteger(n));limit=` limit ${n}`;return q},
+    insert(v){mode="insert";payload=v;return q},update(v){mode="update";payload=v;return q},maybeSingle(){single=true;return q},
+    then(resolve,reject){return run(async tx=>{
+     const params=[];const param=v=>{params.push(v);return "$"+params.length};
+     const where=()=>filters.length?" where "+filters.map(([k,op,v])=>id(k)+(op==="is"?" is null":"="+param(v))).join(" and "):"";
+     let sql;
+     if(mode==="select")sql=`select ${cols} from public.${table}`+where()+order+limit;
+     else if(mode==="insert")sql=`insert into public.${table} (${Object.keys(payload).map(id).join(",")}) values (${Object.values(payload).map(param).join(",")}) returning *`;
+     else sql=`update public.${table} set `+Object.entries(payload).map(([k,v])=>id(k)+"="+param(v)).join(",")+where()+" returning *";
+     const r=await tx.query(sql,params);return {data:single?r.rows[0]??null:r.rows,error:null};
+    }).catch(e=>({data:null,error:{code:e.code,message:e.message}})).then(resolve,reject)}
+   };return q;
+  }
+ };
+}
+test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and durable replay",{skip:!process.env.HOLDINGS_PGLITE_MODULE},async()=>{
+ const {PGlite}=await import(process.env.HOLDINGS_PGLITE_MODULE);const pg=new PGlite();
+ try{
+  await pg.exec(expand(path.join(root,"finance/budget/verification/p1-isolated-fixture.sql")));
+  await pg.exec(expand(path.join(root,"supabase/migrations/20261207120000_lizhi_finance_holdings.sql")));
+  await pg.exec("create role service_role nologin bypassrls;");
+  await pg.exec(fs.readFileSync(path.join(root,"finance/holdings/sql/p1-holdings-versioning-candidate.sql"),"utf8"));
+  await pg.exec(fs.readFileSync(path.join(root,"finance/holdings/sql/p3-holdings-writes-candidate.sql"),"utf8"));
+  await pg.exec("grant select on public.lizhi_finance_holdings_settings to service_role");
+  const admin=client(pg),request_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const write=(name,args)=>{const v=validateFinanceHoldingWrite(name,args);assert.equal(v.ok,true);return executeFinanceHoldingWrite({db:admin,owner:A},name,v.args)};
+  const input={request_id,code:"0050",shares:1000,avg_cost:90,tax_category:"auto"};
+  const created=await write("finance_holding_create",input);const hid=created.holding.id;
+  assert.equal(created.holding.version,1);assert.equal(created.read_back_verified,true);
+  // A brand-new executor/client shares the persistent SQL request journal.
+  const replay=await executeFinanceHoldingWrite({db:client(pg),owner:A},"finance_holding_create",validateFinanceHoldingWrite("finance_holding_create",input).args);
+  assert.equal(replay.status,"already_applied");assert.equal(replay.holding.id,hid);
+  const device=()=>{const store=Store.create({backend:Store.memoryBackend(),owner:async()=>A});return {store,sync:Cloud.create({store,client:client(pg,A),owner:async()=>A})}};
+  const d1=device(),d2=device();await d1.sync.sync();await d2.sync.sync();
+  assert.equal((await d1.store.list()).find(h=>h.id===hid).version,1);
+  await d1.store.save({code:"0050",shares:"2000",avgCost:"90",note:"私人備註不得上雲",taxCategory:"stock"},{id:hid});
+  assert.equal((await d1.sync.sync()).state,"ok");
+  const report=await holdingsReport({admin,uid:A,fetchQuotesImpl:async()=>({quotes:{},failed:[],fetchedAt:"now"})});
+  assert.equal(report.holdings[0].id,hid);assert.equal(report.holdings[0].version,2);assert.equal(report.holdings[0].shares,2000);
+  assert.ok(!JSON.stringify(report).includes("私人備註"));
+  await d2.store.save({code:"0050",shares:"3",avgCost:"90",taxCategory:"auto"},{id:hid});
+  const edit=await write("finance_holding_update",{request_id:"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",holding_id:hid,expected_version:2,fields:{shares:3000}});
+  assert.equal(edit.holding.version,3);assert.equal(edit.holding.tax_category,"stock");
+  assert.equal((await d2.sync.sync()).state,"conflict");assert.equal((await d2.store.conflicts())[0].shares,3);
+  await d1.sync.sync();assert.equal((await d1.store.list()).find(h=>h.id===hid).shares,3000);assert.equal((await d1.store.list()).find(h=>h.id===hid).note,"私人備註不得上雲");
+  assert.deepEqual((await client(pg,B).from("lizhi_finance_holdings").select("id").eq("user_id",A)).data,[]);
+  await assert.rejects(()=>write("finance_holding_delete",{request_id:"cccccccc-cccc-4ccc-8ccc-cccccccccccc",holding_id:hid,expected_version:2}),e=>e.code==="HOLDINGS_VERSION_CONFLICT");
+  const removed=await write("finance_holding_delete",{request_id:"dddddddd-dddd-4ddd-8ddd-dddddddddddd",holding_id:hid,expected_version:3});
+  assert.equal(removed.holding.version,4);assert.ok(removed.current_holding.deleted_at);
+  await d1.sync.sync();assert.deepEqual(await d1.store.list(),[]);
+  assert.equal((await holdingsReport({admin,uid:A})).holdings.length,0);
+  assert.equal((await pg.query("select count(*) as n from public.lizhi_finance_holding_requests")).rows[0].n,3);
+ }finally{await pg.close();}
+});

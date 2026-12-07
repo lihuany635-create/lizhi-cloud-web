@@ -60,7 +60,7 @@
   "./finance/holdings/holdings-store.js?v=3",
   "./finance/holdings/holdings-cloud-sync.js?v=3",
   "./finance/holdings/holdings-quotes.js?v=4",
-  "./finance/holdings/holdings-ui.js?v=6",
+  "./finance/holdings/holdings-ui.js?v=7",
   "./finance/goals/p3-goals-ui.js?v=1",
   "./finance/goals/p5-goals-ui.js?v=2",
   "./finance/goals/p6-browser-client.js?v=1",

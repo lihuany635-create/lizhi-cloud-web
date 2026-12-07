@@ -1,0 +1,127 @@
+-- CANDIDATE ONLY. Requires existing holdings + P1 versioning. Never run in production without approval.
+-- Request receipts only; holdings remain in the original table. No financial ledger is touched.
+create table if not exists public.lizhi_finance_holding_requests (
+ user_id uuid not null references auth.users(id),
+ request_id uuid not null,
+ intent jsonb not null,
+ receipt jsonb not null,
+ created_at timestamptz not null default now(),
+ primary key(user_id,request_id)
+);
+alter table public.lizhi_finance_holding_requests enable row level security;
+revoke all on public.lizhi_finance_holding_requests from public,anon,authenticated,service_role;
+grant select on public.lizhi_finance_holding_requests to service_role;
+
+grant select on public.lizhi_finance_holdings to service_role;
+
+-- Browser writes and MCP writes share tombstones. No current or stale device may revive one.
+create or replace function public.lizhi_finance_holding_no_destroy()
+returns trigger language plpgsql set search_path='' as $$
+begin
+ if tg_op='DELETE' then raise exception 'HOLDINGS_HARD_DELETE_FORBIDDEN' using errcode='42501'; end if;
+ if old.deleted_at is not null then raise exception 'HOLDINGS_DELETED' using errcode='23514'; end if;
+ return new;
+end $$;
+revoke all on function public.lizhi_finance_holding_no_destroy() from public,anon,authenticated,service_role;
+drop trigger if exists lizhi_finance_holding_no_destroy on public.lizhi_finance_holdings;
+create trigger lizhi_finance_holding_no_destroy before update or delete on public.lizhi_finance_holdings
+ for each row execute function public.lizhi_finance_holding_no_destroy();
+
+create or replace function public.lizhi_finance_holding_write(
+ p_owner uuid,p_request_id uuid,p_action text,p_holding_id text,p_expected_version bigint,p_fields jsonb
+) returns jsonb language plpgsql security definer set search_path='' as $$
+declare prior public.lizhi_finance_holding_requests%rowtype;
+declare row_data public.lizhi_finance_holdings%rowtype;
+declare wanted jsonb;
+declare receipt jsonb;
+declare field_name text;
+declare n numeric;
+declare row_id text;
+begin
+ if p_owner is null or p_request_id is null or p_action is null or p_action not in ('create','update','delete')
+  or p_fields is null or jsonb_typeof(p_fields)<>'object' then
+  raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+ end if;
+ if p_action='create' then
+  if p_holding_id is not null or p_expected_version is not null or
+   not (p_fields ?& array['code','shares','avg_cost','tax_category']) then
+   raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+  end if;
+ else
+  if p_holding_id is null or char_length(p_holding_id) not between 1 and 160 or
+   p_expected_version is null or p_expected_version not between 1 and 9007199254740990 then
+   raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+  end if;
+  if (p_action='delete' and p_fields<>'{}'::jsonb) or (p_action='update' and p_fields='{}'::jsonb) then
+   raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+  end if;
+ end if;
+ -- Independent SQL allowlist; no notes, owner, version, timestamps or arbitrary fields.
+ for field_name in select jsonb_object_keys(p_fields) loop
+  if field_name not in ('code','name','shares','avg_cost','tax_category') then
+   raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+  end if;
+ end loop;
+ if p_fields ? 'code' then
+  if jsonb_typeof(p_fields->'code')<>'string' or (p_fields->>'code') !~ '^[0-9]{4,6}[A-Za-z]?$' then
+   raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+  end if;
+  p_fields:=jsonb_set(p_fields,'{code}',to_jsonb(upper(p_fields->>'code')));
+ end if;
+ if p_fields ? 'name' then
+  if jsonb_typeof(p_fields->'name')<>'string' or char_length(p_fields->>'name')>40 or (p_fields->>'name') ~ '[[:cntrl:]]' then
+   raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+  end if;
+ elsif p_action='create' then p_fields:=p_fields || '{"name":""}'::jsonb;
+ end if;
+ if p_fields ? 'shares' then
+  if jsonb_typeof(p_fields->'shares')<>'number' then raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023'; end if;
+  n:=(p_fields->>'shares')::numeric;
+  if n<1 or n>1000000000 or n<>trunc(n) then raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023'; end if;
+ end if;
+ if p_fields ? 'avg_cost' then
+  if jsonb_typeof(p_fields->'avg_cost')<>'number' then raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023'; end if;
+  n:=(p_fields->>'avg_cost')::numeric;
+  if n<=0 or n>1000000 or n<>round(n,4) then raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023'; end if;
+ end if;
+ if p_fields ? 'tax_category' and (jsonb_typeof(p_fields->'tax_category')<>'string' or
+  (p_fields->>'tax_category') not in ('auto','stock','etf','exempt')) then
+  raise exception 'HOLDINGS_INVALID_ARGS' using errcode='22023';
+ end if;
+ wanted:=jsonb_build_object('action',p_action,'holding_id',p_holding_id,'expected_version',p_expected_version,'fields',p_fields);
+ -- Serialize the same request across workers/processes, not an in-memory dedup cache.
+ perform pg_advisory_xact_lock(hashtextextended(p_owner::text || ':' || p_request_id::text,0));
+ select * into prior from public.lizhi_finance_holding_requests where user_id=p_owner and request_id=p_request_id;
+ if found then
+  if prior.intent<>wanted then raise exception 'HOLDINGS_REQUEST_CONFLICT' using errcode='23505'; end if;
+  return prior.receipt || '{"status":"already_applied"}'::jsonb;
+ end if;
+ if p_action='create' then
+  row_id:=gen_random_uuid()::text;
+  insert into public.lizhi_finance_holdings(user_id,id,code,name,shares,avg_cost,tax_category,version)
+  values(p_owner,row_id,p_fields->>'code',p_fields->>'name',(p_fields->>'shares')::bigint,
+   (p_fields->>'avg_cost')::numeric,p_fields->>'tax_category',1) returning * into row_data;
+ else
+  select * into row_data from public.lizhi_finance_holdings where user_id=p_owner and id=p_holding_id for update;
+  if not found then raise exception 'HOLDINGS_NOT_FOUND' using errcode='P0002'; end if;
+  if row_data.deleted_at is not null then raise exception 'HOLDINGS_DELETED' using errcode='23514'; end if;
+  if row_data.version<>p_expected_version then raise exception 'HOLDINGS_VERSION_CONFLICT' using errcode='40001'; end if;
+  update public.lizhi_finance_holdings set
+   code=coalesce(p_fields->>'code',code),name=coalesce(p_fields->>'name',name),
+   shares=coalesce((p_fields->>'shares')::bigint,shares),avg_cost=coalesce((p_fields->>'avg_cost')::numeric,avg_cost),
+   tax_category=coalesce(p_fields->>'tax_category',tax_category),version=p_expected_version+1,
+   deleted_at=case when p_action='delete' then clock_timestamp() else null end
+   where user_id=p_owner and id=p_holding_id and version=p_expected_version returning * into row_data;
+  if not found then raise exception 'HOLDINGS_VERSION_CONFLICT' using errcode='40001'; end if;
+ end if;
+ -- Readback in the same atomic transaction, excluding owner and private fields.
+ receipt:=jsonb_build_object('status','applied','request_id',p_request_id,'action',p_action,
+  'holding',jsonb_build_object('id',row_data.id,'code',row_data.code,'name',row_data.name,'shares',row_data.shares,
+   'avg_cost',row_data.avg_cost,'tax_category',row_data.tax_category,'version',row_data.version,
+   'created_at',row_data.created_at,'updated_at',row_data.updated_at,'deleted_at',row_data.deleted_at));
+ insert into public.lizhi_finance_holding_requests(user_id,request_id,intent,receipt)
+ values(p_owner,p_request_id,wanted,receipt);
+ return receipt;
+end $$;
+revoke all on function public.lizhi_finance_holding_write(uuid,uuid,text,text,bigint,jsonb) from public,anon,authenticated;
+grant execute on function public.lizhi_finance_holding_write(uuid,uuid,text,text,bigint,jsonb) to service_role;
