@@ -17,6 +17,8 @@ test("FIN-MCP-02 every cloud fetch is owner-scoped", () => {
 test("FIN-MCP-03 only five bounded read tools exist", () => {
   const names = [...source.matchAll(/register\(s, "(finance_[a-z_]+)"/g)].map(m=>m[1]);
   assert.deepEqual(names,["finance_status","finance_accounts","finance_cards","finance_month_summary","finance_recent_transactions"]);
+  const holdingTools = [...source.matchAll(/registerTool\("(finance_[a-z_]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(holdingTools,["finance_holdings","finance_stock_quotes"]);
   assert.match(source,/readOnlyHint: true/);
   assert.match(source,/max\(20\)/);
   assert.doesNotMatch(source,/\.(?:insert|upsert|update|delete)\(/);

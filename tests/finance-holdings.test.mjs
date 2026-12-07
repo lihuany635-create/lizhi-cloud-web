@@ -78,9 +78,12 @@ test("HLD-07 fetchQuotes maps upstream rows and reports missing",async()=>{
 
 test("HLD-08 Edge handler fails closed and is owner-only",async()=>{
   const fetchImpl=async()=>new Response(JSON.stringify({msgArray:[TSMC_ROW]}),{status:200});
-  const verifyUser=async token=>{if(token==="owner")return {id:"uid-owner"};if(token==="other")return {id:"uid-other"};throw new Error("bad");};
+  const verifyUser=async token=>{if(token==="owner")return {id:"uid-owner",allowed:true};if(token==="other")return {id:"uid-other",allowed:false};if(token==="oauth-client")return {id:"uid-owner",allowed:false};throw new Error("bad");};
   const req=(token,body={codes:["2330"]},origin="http://127.0.0.1:4180")=>new Request("https://x/functions/v1/lizhi-finance-quotes",{method:"POST",headers:{origin,"content-type":"application/json",...(token?{authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)});
-  assert.equal((await handleQuoteRequest(req("owner"),{ownerUid:"",verifyUser,fetchImpl})).status,503);
+  // Without a pinned UID the DB allowlist decides; a non-allowlisted user or third-party OAuth token is refused.
+  assert.equal((await handleQuoteRequest(req("owner"),{ownerUid:"",verifyUser,fetchImpl})).status,200);
+  assert.equal((await handleQuoteRequest(req("other"),{ownerUid:"",verifyUser,fetchImpl})).status,403);
+  assert.equal((await handleQuoteRequest(req("oauth-client"),{ownerUid:"",verifyUser,fetchImpl})).status,403);
   assert.equal((await handleQuoteRequest(req(null),{ownerUid:"uid-owner",verifyUser,fetchImpl})).status,401);
   assert.equal((await handleQuoteRequest(req("bogus"),{ownerUid:"uid-owner",verifyUser,fetchImpl})).status,401);
   assert.equal((await handleQuoteRequest(req("other"),{ownerUid:"uid-owner",verifyUser,fetchImpl})).status,403);

@@ -30,5 +30,5 @@ verify_jwt = false
 
 [functions.lizhi-finance-quotes]
 # Browser CORS preflight must reach the handler; it verifies the user JWT via
-# Auth /user and requires LIZHI_FINANCE_QUOTES_OWNER_UID (fail closed).
+# Auth and requires public.lizhi_web_is_allowed() for that JWT (fail closed).
 verify_jwt = false

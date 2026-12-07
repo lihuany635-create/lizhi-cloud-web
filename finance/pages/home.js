@@ -10,8 +10,9 @@ const FinanceHome=(()=>{
   const productionJobBridge=location.hostname==="lihuany635-create.github.io";
   let hostStatusTimer=null,hostStatusEventsInstalled=false,hostLaunchTimers=[],voiceController=null,voiceLifecycleInstalled=false;
   const financeSync=FinanceSync.create({storage:FinanceStorage});
-  // Holdings are local-only (own IndexedDB); quotes come from the owner-only Edge proxy.
-  const holdings=FinanceHoldingsUi.create({store:FinanceHoldingsStore.create(),quotes:FinanceHoldingsQuotes,onChange:()=>{if(ui.view==="holdings")update();}});
+  // Holdings live in their own IndexedDB and sync owner-only to lizhi_finance_holdings (read by the ChatGPT finance MCP); quotes come from the owner-only Edge proxy.
+  const holdingsStore=FinanceHoldingsStore.create();
+  const holdings=FinanceHoldingsUi.create({store:holdingsStore,quotes:FinanceHoldingsQuotes,cloud:FinanceHoldingsCloudSync.create({store:holdingsStore}),onChange:()=>{if(ui.view==="holdings")update();}});
   // Explicit rollout gate. Never enable before the owner approves the production
   // budgets table, real OAuth/RLS and cross-device acceptance.
   const budgetCloudEnabled=true;

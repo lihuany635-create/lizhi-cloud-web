@@ -58,10 +58,21 @@
       await io.put("holdings",record,record.id);
       return record;
     }
-    async function remove(id){await io.del("holdings",id);}
+    // Soft delete so cloud sync can tell other devices (and the MCP) the holding is gone.
+    async function remove(id){
+      const existing=await io.get("holdings",id);if(!existing)return;
+      const now=new Date().toISOString();
+      await io.put("holdings",{...existing,deletedAt:now,updatedAt:now},id);
+    }
+    async function allRaw(){return io.all("holdings");}
+    // Apply a newer remote version; keeps the local-only note.
+    async function applyRemote(remote){
+      const existing=await io.get("holdings",remote.id);
+      await io.put("holdings",{...remote,note:existing?.note||""},remote.id);
+    }
     async function getMeta(key,fallback=null){const row=await io.get("meta",key);return row?row.value:fallback;}
     async function setMeta(key,value){await io.put("meta",{key,value},key);return value;}
-    return Object.freeze({list,save,remove,getMeta,setMeta});
+    return Object.freeze({list,save,remove,allRaw,applyRemote,getMeta,setMeta});
   }
   return Object.freeze({DB_NAME,DB_VERSION,create,memoryBackend});
 });

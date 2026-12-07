@@ -78,18 +78,18 @@ function corsHeaders(origin){
 }
 const respond=(body,status,origin,extra={})=>Response.json(body,{status,headers:{...BASE_HEAD,...corsHeaders(origin),...extra}});
 
-// verifyUser(token) -> {id} or throws; ownerUid must be configured or the route stays closed.
+// verifyUser(token) -> {id, allowed} or throws. Access requires the DB allowlist (lizhi_web_is_allowed:
+// owner email, no third-party OAuth client) and, when LIZHI_FINANCE_QUOTES_OWNER_UID is set, that exact UID.
 export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=fetch,cache=new Map(),now=()=>Date.now()}){
   const origin=request.headers.get("origin")||"";
   if(origin&&!ALLOWED_ORIGINS.includes(origin))return respond({ok:false,error:{code:"ORIGIN_NOT_ALLOWED"}},403,"");
   if(request.method==="OPTIONS")return new Response(null,{status:204,headers:{...corsHeaders(origin),"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Max-Age":"600"}});
   if(request.method!=="POST")return respond({ok:false,error:{code:"METHOD_NOT_ALLOWED"}},405,origin);
-  if(!ownerUid)return respond({ok:false,error:{code:"NOT_CONFIGURED"}},503,origin);
   const match=/^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization")||"");
   if(!match)return respond({ok:false,error:{code:"AUTH_REQUIRED"}},401,origin);
   let user;
   try{user=await verifyUser(match[1]);}catch{return respond({ok:false,error:{code:"AUTH_INVALID"}},401,origin);}
-  if(!user?.id||user.id!==ownerUid)return respond({ok:false,error:{code:"USER_NOT_ALLOWED"}},403,origin);
+  if(!user?.id||user.allowed!==true||(ownerUid&&user.id!==ownerUid))return respond({ok:false,error:{code:"USER_NOT_ALLOWED"}},403,origin);
   try{
     const text=await request.text();
     if(text.length>4096)throw new QuoteError(413,"BODY_TOO_LARGE");

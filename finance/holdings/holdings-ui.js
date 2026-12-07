@@ -15,6 +15,7 @@
   const tone=value=>value>0?"up":value<0?"down":"flat";
   const sourceLabel={last:"成交價",mid:"委買賣中價",bid:"委買價",ask:"委賣價",prev_close:"昨收"};
   const REFRESH_MS=30000;
+  const messages=(typeof globalThis!=="undefined"&&globalThis.FinanceHoldingsCloudSync?.messages)||{HOLDINGS_AUTH_REQUIRED:"未登入，持股只存在本機。",HOLDINGS_CLOUD_NOT_ENABLED:"雲端持股表尚未建立，持股只存在本機。"};
 
   // Taipei regular session Mon–Fri 09:00–13:35 (quotes settle shortly after close).
   function marketOpen(date=new Date()){
@@ -25,11 +26,19 @@
   }
   function timeLabel(iso){if(!iso)return "—";const d=new Date(iso);return Number.isNaN(d.getTime())?"—":new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(d);}
 
-  function create({store,quotes,onChange=()=>{},now=()=>new Date()}){
+  function create({store,quotes,cloud=null,onChange=()=>{},now=()=>new Date()}){
     const s={loaded:false,loading:false,holdings:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",edit:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,
-      ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true};
+      ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true,cloud:{state:cloud?"idle":"off",message:"",at:null}};
     let timer=null;
     const changed=()=>onChange();
+    async function cloudSync(){
+      if(!cloud)return;
+      s.cloud={...s.cloud,state:"syncing"};changed();
+      const result=await cloud.sync();
+      if(result?.ok){s.cloud={state:"ok",message:"",at:result.at};if(result.pulled){s.holdings=await store.list();if(s.holdings.some(h=>!s.quotes[h.code]))void refresh({silent:true});}}
+      else s.cloud={state:result?.code==="HOLDINGS_AUTH_REQUIRED"||result?.code==="HOLDINGS_CLOUD_NOT_ENABLED"?"local":"error",message:result?.code||"",at:s.cloud.at};
+      changed();
+    }
 
     async function load(){
       if(s.loading)return;s.loading=true;
@@ -43,6 +52,7 @@
       }catch(error){s.quoteError=error.message||"無法讀取持股資料。";}
       finally{s.loading=false;changed();}
       if(s.holdings.length)void refresh({silent:true});
+      void cloudSync();
     }
     async function refresh({silent=false}={}){
       if(!s.holdings.length||s.quoteState==="loading")return;
@@ -73,6 +83,7 @@
           const saved=await store.save(data,{id:s.edit?.id||undefined});
           s.holdings=await store.list();s.edit=null;s.formError="";s.formField="";changed();
           if(!s.quotes[saved.code])void refresh({silent:true});
+          void cloudSync();
         }catch(error){s.formError=error.message;s.formField=error.field||"";changed();}
         return;
       }
@@ -87,7 +98,8 @@
       else if(name==="cancel"){s.edit=null;s.formError="";}
       else if(name==="delete"){s.deleteId=id;}
       else if(name==="delete-cancel"){s.deleteId=null;}
-      else if(name==="delete-confirm"){await store.remove(id);s.holdings=await store.list();s.deleteId=null;}
+      else if(name==="delete-confirm"){await store.remove(id);s.holdings=await store.list();s.deleteId=null;void cloudSync();}
+      else if(name==="cloud-sync")return cloudSync();
       else if(name==="refresh")return refresh();
       else if(name==="toggle-auto"){s.autoRefresh=!s.autoRefresh;await store.setMeta("autoRefresh",s.autoRefresh);schedule();}
       else if(name==="analyze")return analyze();
@@ -154,18 +166,24 @@
         <button class="finance-button">儲存</button></form>
         <p class="fh-muted">手續費率 0.1425%；證交稅一般股票 0.3%、代號 00 開頭 ETF 0.1%。未實現損益＝市值 − 賣出手續費 − 證交稅 − 成本，為估算值。</p></details>`;
     }
+    function cloudBadge(){
+      const c=s.cloud,labels={off:"",idle:"雲端：準備中",syncing:"雲端：同步中…",ok:`雲端：已同步 ${timeLabel(c.at)}`,local:"",error:""};
+      const text=c.state==="local"||c.state==="error"?(messages[c.message]||"雲端同步失敗"):labels[c.state];
+      if(!text)return "";
+      return `<span class="fh-cloud ${c.state}">${esc(text)}${c.state==="error"?` <button class="finance-link" data-holdings-action="cloud-sync">重試</button>`:""}</span>`;
+    }
     function render(){
       if(!s.loaded)return `<div class="finance-page-head"><div><span>HOLDINGS</span><h2>即時持股</h2></div></div><div class="finance-section"><p>讀取持股中…</p></div>`;
       const sum=summary();
       const quotedAt=sum.rows.map(r=>r.quotedAt).filter(Boolean).sort().pop();
       const status=s.quoteState==="loading"?"更新報價中…":s.quoteState==="error"?s.quoteError:s.fetchedAt?`成交時間 ${timeLabel(quotedAt)}・更新於 ${timeLabel(s.fetchedAt)}${marketOpen(now())?" · 盤中":" · 非交易時段"}`:"尚未取得報價";
       return `<div class="finance-page-head"><div><span>HOLDINGS · TWSE / TPEx</span><h2>即時持股</h2></div><div class="fh-head-actions"><button class="finance-button" data-holdings-action="refresh" ${s.quoteState==="loading"||!sum.count?"disabled":""}>↻ 更新報價</button><button class="finance-button primary" data-holdings-action="new">＋ 登錄持股</button></div></div>
-        <div class="fh-status ${s.quoteState}" role="status"><span>${esc(status)}</span><button class="finance-link" data-holdings-action="toggle-auto">${s.autoRefresh?"盤中自動更新：開":"盤中自動更新：關"}</button></div>
+        <div class="fh-status ${s.quoteState}" role="status"><span>${esc(status)}</span>${cloudBadge()}<button class="finance-link" data-holdings-action="toggle-auto">${s.autoRefresh?"盤中自動更新：開":"盤中自動更新：關"}</button></div>
         ${s.edit?form():""}
         ${sum.count?kpis(sum):""}
         <section class="finance-section fh-list"><div class="finance-section-head"><div><small>POSITIONS</small><h2>持股明細</h2></div></div>${rows(sum)}</section>
         ${insightCard(sum)}${feeCard()}
-        <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。持股只存在這台裝置的瀏覽器，不會上傳雲端。</p>`;
+        <p class="fh-muted fh-foot">報價來源：臺灣證券交易所基本市況報導（公開資訊，可能有數秒延遲）。登入後持股（代號、名稱、股數、成本）會同步到你的私人 Supabase，供 ChatGPT 理財 MCP 唯讀查詢；備註只留在本機。</p>`;
     }
     return Object.freeze({render,submit,action,setActive,load,refresh,state:()=>s});
   }
