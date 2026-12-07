@@ -169,3 +169,11 @@ test("HLD-14 the shell's generic submit handler leaves module forms alone",()=>{
   assert.ok(line,"generic submit handler found");
   assert.match(line,/if\(!\["note","folder","podcast"\]\.includes\(form\.dataset\.form\)\)return;/);
 });
+
+test("HLD-15 clicks inside a finance page are not treated as a view switch (root carries data-finance-view)",()=>{
+  const home=fs.readFileSync(new URL("../finance/pages/home.js",import.meta.url),"utf8");
+  assert.match(home,/root\.dataset\.financeView=ui\.view/,"root keeps its view bookkeeping attribute");
+  const nav=home.split("\n").find(l=>l.includes('host.addEventListener("click"')&&l.includes("ui.view=target.dataset.financeView"));
+  assert.ok(nav,"generic view/action click handler found");
+  assert.match(nav,/closest\("\[data-finance-view\]:not\(\[data-finance-root\]\),\[data-finance-action\]"\)/);
+});

@@ -44,11 +44,11 @@ test("GOALS-UX-03 form snapshot is per-owner and cloud revision",()=>{
 
 test("GOALS-UX-04 entrypoints and Service Worker preload only the active assets",()=>{
  const index=read("index.html"),loader=read("loader.js"),sw=read("sw.js");
- assert.match(sw,/const CACHE="lizhi-cloud-v174"/);
+ assert.match(sw,/const CACHE="lizhi-cloud-v175"/);
  for(const [entry,asset,version]of [
    [index,"finance/styles/home.css","64"],
-   [index,"loader.js","10"],
-   [loader,"finance/pages/home.js","75"],
+   [index,"loader.js","11"],
+   [loader,"finance/pages/home.js","76"],
    [loader,"finance/goals/p5-goals-ui.js","2"]
  ]){
    assert.ok(entry.includes(asset+"?v="+version));

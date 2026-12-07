@@ -54,7 +54,11 @@ export function misQueryUrl(codes){
   return `${MIS_URL}?ex_ch=${encodeURIComponent(channels.join("|"))}&json=1&delay=0&_=${Date.now()}`;
 }
 
-export async function fetchQuotes(codes,{fetchImpl=fetch,timeoutMs=8000}={}){
+export const BATCH_SIZE=15;
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+
+// One MIS request for a small batch (both boards per code keeps the URL short).
+async function fetchBatch(codes,{fetchImpl,timeoutMs}){
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs);
   let body;
   try{
@@ -70,7 +74,29 @@ export async function fetchQuotes(codes,{fetchImpl=fetch,timeoutMs=8000}={}){
     const quote=parseMisRow(row);
     if(quote&&wanted.has(quote.code)&&!quotes[quote.code])quotes[quote.code]=quote;
   }
-  return Object.freeze({quotes,missing:codes.filter(code=>!quotes[code]),fetchedAt:new Date().toISOString(),source:"twse-mis"});
+  return quotes;
+}
+
+// Batched, sequential (polite to MIS), one retry with backoff per batch. A batch that still fails
+// is reported in `failed` (never silently treated as "no such stock" or as price 0).
+// Throws only when every batch failed.
+export async function fetchQuotes(codes,{fetchImpl=fetch,timeoutMs=8000,batchSize=BATCH_SIZE,retries=1,backoffMs=400,sleep=pause}={}){
+  const quotes={},failed=[];let lastError=null,okBatches=0;
+  for(let i=0;i<codes.length;i+=batchSize){
+    const batch=codes.slice(i,i+batchSize);
+    for(let attempt=0;;attempt++){
+      try{Object.assign(quotes,await fetchBatch(batch,{fetchImpl,timeoutMs}));okBatches++;break;}
+      catch(error){
+        lastError=error;
+        if(attempt>=retries){failed.push(...batch);break;}
+        await sleep(backoffMs*(attempt+1));
+      }
+    }
+  }
+  if(codes.length&&!okBatches)throw lastError||new QuoteError(502,"UPSTREAM_UNAVAILABLE");
+  const failedSet=new Set(failed);
+  return Object.freeze({quotes,missing:codes.filter(code=>!quotes[code]&&!failedSet.has(code)),failed,
+    fetchedAt:new Date().toISOString(),source:"twse-mis"});
 }
 
 function corsHeaders(origin){
@@ -99,7 +125,8 @@ export async function handleQuoteRequest(request,{ownerUid,verifyUser,fetchImpl=
     const key=codes.slice().sort().join(","),hit=cache.get(key);
     if(hit&&now()-hit.at<10000)return respond({ok:true,...hit.value,cached:true},200,origin);
     const value=await fetchQuotes(codes,{fetchImpl});
-    cache.set(key,{at:now(),value});
+    // Never cache a partial result: a failed batch should be retried on the next refresh.
+    if(!value.failed.length)cache.set(key,{at:now(),value});
     if(cache.size>200)cache.delete(cache.keys().next().value);
     return respond({ok:true,...value,cached:false},200,origin);
   }catch(error){
