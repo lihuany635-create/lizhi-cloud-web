@@ -27,7 +27,7 @@
   function timeLabel(iso){if(!iso)return "—";const d=new Date(iso);return Number.isNaN(d.getTime())?"—":new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"}).format(d);}
 
   function create({store,quotes,cloud=null,onChange=()=>{},now=()=>new Date()}){
-    const s={loaded:false,loading:false,holdings:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",edit:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,
+    const s={loaded:false,loading:false,holdings:[],quotes:{},fetchedAt:null,quoteState:"idle",quoteError:"",edit:null,draft:null,formError:"",formField:"",deleteId:null,fees:Domain.DEFAULT_FEES,
       ai:{state:"idle",summary:"",points:[],error:""},active:false,autoRefresh:true,cloud:{state:cloud?"idle":"off",message:"",at:null}};
     let timer=null;
     const changed=()=>onChange();
@@ -81,10 +81,10 @@
       if(kind==="holding"){
         try{
           const saved=await store.save(data,{id:s.edit?.id||undefined});
-          s.holdings=await store.list();s.edit=null;s.formError="";s.formField="";changed();
+          s.holdings=await store.list();s.edit=null;s.draft=null;s.formError="";s.formField="";changed();
           if(!s.quotes[saved.code])void refresh({silent:true});
           void cloudSync();
-        }catch(error){s.formError=error.message;s.formField=error.field||"";changed();}
+        }catch(error){s.draft=data;s.formError=error.message;s.formField=error.field||"";changed();}
         return;
       }
       if(kind==="fees"){
@@ -93,9 +93,9 @@
       }
     }
     async function action(name,id){
-      if(name==="new"){s.edit={id:null};s.formError="";s.deleteId=null;}
-      else if(name==="edit"){s.edit={id};s.formError="";s.deleteId=null;}
-      else if(name==="cancel"){s.edit=null;s.formError="";}
+      if(name==="new"){s.edit={id:null};s.draft=null;s.formError="";s.deleteId=null;}
+      else if(name==="edit"){s.edit={id};s.draft=null;s.formError="";s.deleteId=null;}
+      else if(name==="cancel"){s.edit=null;s.draft=null;s.formError="";}
       else if(name==="delete"){s.deleteId=id;}
       else if(name==="delete-cancel"){s.deleteId=null;}
       else if(name==="delete-confirm"){await store.remove(id);s.holdings=await store.list();s.deleteId=null;void cloudSync();}
@@ -123,14 +123,15 @@
     }
     function form(){
       const row=s.edit?.id?s.holdings.find(h=>h.id===s.edit.id):null;
+      const v=s.draft||{code:row?.code||"",shares:row?.shares??"",avgCost:row?.avgCost??"",name:row?.name||"",note:row?.note||""};
       const err=name=>s.formField===name?`<span class="fh-error">${esc(s.formError)}</span>`:"";
       return `<form class="finance-form-card fh-form" data-holdings-form="holding" novalidate><div class="finance-form-head"><div><span>${row?"編輯持股":"登錄持股"}</span><h2>${esc(row?`${row.name||row.code}`:"新增一檔股票")}</h2></div><button type="button" class="finance-link" data-holdings-action="cancel">取消</button></div>
         <div class="finance-form-grid">
-          <label>股票代號<input name="code" required maxlength="7" inputmode="text" autocapitalize="characters" placeholder="2330" value="${esc(row?.code||"")}">${err("code")}</label>
-          <label>持有股數<input name="shares" required inputmode="numeric" placeholder="1000（1 張＝1000 股）" value="${esc(row?.shares??"")}">${err("shares")}</label>
-          <label>平均成本（每股，含手續費）<input name="avgCost" required inputmode="decimal" placeholder="598.5" value="${esc(row?.avgCost??"")}">${err("avgCost")}</label>
-          <label>名稱（選填，抓到報價會自動帶入）<input name="name" maxlength="40" value="${esc(row?.name||"")}"></label>
-          <label class="fh-wide">備註（選填，只存本機）<input name="note" maxlength="200" value="${esc(row?.note||"")}"></label>
+          <label>股票代號<input name="code" required maxlength="7" inputmode="text" autocapitalize="characters" placeholder="2330" value="${esc(v.code??"")}">${err("code")}</label>
+          <label>持有股數<input name="shares" required inputmode="numeric" placeholder="1000（1 張＝1000 股）" value="${esc(v.shares??"")}">${err("shares")}</label>
+          <label>平均成本（每股，含手續費）<input name="avgCost" required inputmode="decimal" placeholder="598.5" value="${esc(v.avgCost??"")}">${err("avgCost")}</label>
+          <label>名稱（選填，抓到報價會自動帶入）<input name="name" maxlength="40" value="${esc(v.name??"")}"></label>
+          <label class="fh-wide">備註（選填，只存本機）<input name="note" maxlength="200" value="${esc(v.note??"")}"></label>
         </div>${s.formError&&!s.formField?`<p class="finance-form-error">${esc(s.formError)}</p>`:""}
         <footer><button type="button" class="finance-button" data-holdings-action="cancel">取消</button><button class="finance-button primary">儲存持股</button></footer></form>`;
     }

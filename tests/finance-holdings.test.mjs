@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createRequire} from "node:module";
+import fs from "node:fs";
 import {parseMisRow,normalizeCodes,fetchQuotes,handleQuoteRequest,misQueryUrl} from "../supabase/functions/lizhi-finance-quotes/quote-core.mjs";
 import {validateHoldingsRequest,guardHoldingsOutput,buildHoldingsPrompt} from "../finance/gateway/gateway-holdings.mjs";
 import {createFinanceGateway} from "../finance/gateway/finance-ai-gateway.mjs";
@@ -141,4 +142,30 @@ test("HLD-12 UI renders positions and P/L without a DOM",async()=>{
   assert.ok(changes>0);
   assert.equal(Ui.marketOpen(new Date("2026-12-07T02:00:00Z")),true);
   assert.equal(Ui.marketOpen(new Date("2026-12-06T02:00:00Z")),false);
+});
+
+test("HLD-13 a rejected edit keeps what the owner typed and does not save it",async()=>{
+  const store=Store.create({backend:Store.memoryBackend()});
+  const saved=await store.save({code:"2330",shares:"1000",avgCost:"600"});
+  const ui=Ui.create({store,quotes:{fetchQuotes:async()=>({quotes:{},missing:[],fetchedAt:null})}});
+  await ui.load();await ui.action("edit",saved.id);
+  const RealFormData=globalThis.FormData;
+  globalThis.FormData=class{constructor(form){this.form=form;}entries(){return Object.entries(this.form.values);}};
+  try{
+    await ui.submit({dataset:{holdingsForm:"holding"},values:{code:"2330",shares:"-5",avgCost:"612.5",name:"",note:"加碼前"}});
+    let html=ui.render();
+    assert.match(html,/name="shares"[^>]*value="-5"/);assert.match(html,/name="avgCost"[^>]*value="612.5"/);assert.match(html,/value="加碼前"/);
+    assert.equal((await store.list())[0].shares,1000,"invalid input must not be stored");
+    await ui.submit({dataset:{holdingsForm:"holding"},values:{code:"2330",shares:"2000",avgCost:"612.5",name:"",note:""}});
+    assert.equal((await store.list())[0].shares,2000);assert.equal(ui.state().draft,null);
+    await ui.action("edit",saved.id);html=ui.render();
+    assert.match(html,/name="shares"[^>]*value="2000"/);
+  }finally{globalThis.FormData=RealFormData;}
+});
+
+test("HLD-14 the shell's generic submit handler leaves module forms alone",()=>{
+  const app=fs.readFileSync(new URL("../app.js",import.meta.url),"utf8");
+  const line=app.split("\n").find(l=>l.includes('toast("已儲存")')&&l.includes('app.addEventListener("submit"'));
+  assert.ok(line,"generic submit handler found");
+  assert.match(line,/if\(!\["note","folder","podcast"\]\.includes\(form\.dataset\.form\)\)return;/);
 });

@@ -33,7 +33,7 @@ test("style, assets and cache versions are aligned on desktop/mobile", () => {
   const sw = read("sw.js");
   assert.match(index, /study\.css\?v=18/);
   assert.match(index, /workspace-ui\.js\?v=40/);
-  assert.match(index, /app\.js\?v=95/);
+  assert.match(index, /app\.js\?v=96/);
   assert.match(css, /\.route-usage \.main/);
   assert.match(css, /\.route-usage \.workspace-panel/);
   assert.match(sw, /usage-monitor\/\?v=1/);
