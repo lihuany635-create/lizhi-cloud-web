@@ -4,7 +4,7 @@
 
 ## 來源與狀態
 
-- 基於 PR #123 的 b519f32f698e720515300cf0f98cbc87accd02bf。候選 Commit 以包含本文件的 PR head 為準，避免在 commit 內自引用自己的 SHA。
+- 基於 PR #123 的 b519f32，並納入其最新 774a11da63dc3c58215ef0dc681f90e107f7e5ca 遷移／正式部署紀錄。PR #123 在本次開發期間已由另一流程合併；寫入候選未加入該次合併，另置獨立 Draft PR，等待批准。候選 Commit 以包含本文件的 PR head 為準，避免在 commit 內自引用自己的 SHA。
 - 原 Site 唯讀取得 v7、owner-only，source ab60bc52f5581d448882b13a4ec367413f75f117。已從真實來源產生完整 Worker 候選，沒有推送到 Sites repo／保存版本／部署。
 - 原15工具與 P2兩項唯讀保留，追加 create/update/delete 三項。write 旗標未設定即 false。
 
@@ -56,3 +56,5 @@
 - Web：持股頁可見且無編輯時每60秒安靜同步，非盤中仍同步；再次進入頁面也同步。背景、離線與編輯中會延後；不宣稱即時強制更新，不丟草稿。
 - 先關閉 LIZHI_FINANCE_HOLDINGS_WRITES_ENABLED，再回退 Site／Edge；不刪持股或防重收據，保留版本與 tombstone。
 - 詳細部署順序、限制與回退：finance/sites/finance-holdings-p3-site-handoff.md。
+
+上游狀態補註：774a11d 的工作紀錄載明持股 v2 遷移已正式套用、三 Edge 更新（Site Edge v20）。這是上游既有發布紀錄，本次未重複套用或部署；本次三項寫入、收據表、RPC、旗標與20工具仍未正式上線。

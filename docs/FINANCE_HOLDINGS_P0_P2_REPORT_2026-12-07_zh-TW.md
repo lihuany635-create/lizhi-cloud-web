@@ -3,7 +3,7 @@
 - 依據：「立之理財管家｜持股管理改善與整合設計計畫書 v0.1｜2026-12-07」
 - 分支：`feat/finance-holdings-p0-p2`（自 `main` `2f50837`）
 - 狀態標示：PASS（已實際檢查且有證據）／NOT_TESTED／BLOCKED
-- **未做任何正式環境變更**：沒有套用正式 SQL、沒有部署 Edge、沒有發布 Site、沒有合併 `main`。
+- 正式環境：本人於 2026-12-07 指示「全部上線」後執行，見下方「正式上線紀錄」。Site 發布與 Edge 旗標需本人操作。
 - 工作台同步：本工作階段無法寫入私人工作台，**尚未同步**，需另行登錄。
 
 ## P0｜現況盤點（唯讀）
@@ -64,8 +64,21 @@
 4. 合併 `main` → Pages 部署網頁。**若網頁先於 SQL 上線**：持股同步會顯示「雲端持股表尚未升級」，只存本機，不會遺失資料。
 5. 開啟 `LIZHI_FINANCE_HOLDINGS_MCP_ENABLED`，依交接文件更新原 Site 並在 ChatGPT 讀回。
 
+## 正式上線紀錄（2026-12-07，本人指示「全部上線」）
+
+| 步驟 | 證據 | 狀態 |
+|---|---|---|
+| 正式 SQL `supabase/migrations/20261207200000_lizhi_finance_holdings_v2.sql` | 讀回：holdings 有 `version`(預設 1)、`tax_category`(預設 `auto`)；兩個 guard 觸發器存在；settings 表 RLS 開、4 條 policy（allowlist RESTRICTIVE）；authenticated 只有 INSERT/SELECT/UPDATE。資料筆數不變：holdings 0、records 185、budgets 4 | PASS |
+| Edge `lizhi-finance-quotes` | v2；未帶登入 POST → 401 | PASS |
+| Edge `lizhi-finance-mcp`（OAuth 外掛） | v20；未帶登入 POST → 401 | PASS |
+| Edge `lizhi-finance-site-mcp`（原 Site） | v20，入口 `lizhi-finance-site-mcp/index.ts`，含 `_shared/` 與 `lizhi-finance-quotes/quote-core.mjs`；無 bearer／錯 bearer → 401（模組載入成功） | PASS |
+| 持股旗標 `LIZHI_FINANCE_HOLDINGS_MCP_ENABLED` | AI 無法設定 Edge secret | BLOCKED（需本人） |
+| 原 Site 加 2 工具、ChatGPT 讀回 | AI 無法發布 Site | BLOCKED（需本人） |
+| 以本人帳號跨裝置同步 | — | NOT_TESTED |
+
 ## 未完成／需要本人
 
-- 正式 SQL、Edge 部署、Site 發布、合併：等待批准。
+- 合併 PR #123 → Pages 部署（見本次對話紀錄）。
+- 設定 `LIZHI_FINANCE_HOLDINGS_MCP_ENABLED=true`、依交接文件更新原 Site 並在 ChatGPT 讀回。
 - 工作台記錄：尚未同步。
 - App 圖示變更（`index.html` 的 icon 行、`manifest.webmanifest`、`icons/`、`scripts/make-icons.ps1`、`docs/APP_ICON_2026-12-05_zh-TW.md`）維持未提交，未納入本次。
