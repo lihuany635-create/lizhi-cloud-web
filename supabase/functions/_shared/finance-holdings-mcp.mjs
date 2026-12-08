@@ -91,6 +91,6 @@ export async function quotesReport(codes,{fetchQuotesImpl=defaultMarketQuotes}={
   const list=normalizeMarketCodes(codes);
   if(list.length>10)throw new Error("TOO_MANY_CODES");
   const result=await fetchQuotesImpl(list);
-  return {quotes:list.filter(c=>result.quotes[c]).map(c=>result.quotes[c]),missing:result.missing,failed:result.failed||[],fetched_at:result.fetchedAt,source:list.some(c=>c.startsWith("US:"))?"mixed-market":"twse-mis",
+  return {quotes:list.filter(c=>result.quotes[c]).map(c=>result.quotes[c]),missing:result.missing,failed:result.failed||[],upstream_errors:result.upstreamErrors||{},fetched_at:result.fetchedAt,source:list.some(c=>c.startsWith("US:"))?"mixed-market":"twse-mis",
     notice:list.some(c=>c.startsWith("US:"))?"美股及USD/TWD自動取得最新可用公開行情，可能延遲；顯示來源及時間。失敗保留舊值並標示過期，不是成交或銀行匯率。":"臺灣證券交易所公開即時報價，可能延遲數秒；非交易時段為最後成交或昨收。不構成投資建議。"};
 }
