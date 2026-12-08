@@ -1,3 +1,4 @@
+import {createAutomaticMarketQuotes,canonicalSymbol} from "./automatic-us-quotes.mjs";
 // Candidate: read-only market data. Never send account IDs, quantities, costs or credentials to the browser.
 import {CODE_RE as TW_CODE,QuoteError,fetchQuotes as fetchTaiwan} from "./quote-core.mjs";
 export const US_CODE=/^US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?$/;
@@ -7,8 +8,8 @@ const TTL=15*60_000,MAX_AGE=5*24*60*60_000,MAX_CACHE=160;
 export function normalizeMarketCodes(value,max=30){
   if(!Array.isArray(value)||!value.length)throw new QuoteError(400,"CODES_REQUIRED");
   if(value.length>500)throw new QuoteError(400,"TOO_MANY_CODES");
-  if(value.some(x=>typeof x!=="string"||x.length>30||!HOLDING_CODE.test(x.trim().toUpperCase())))throw new QuoteError(400,"INVALID_CODE");
-  const codes=[...new Set(value.map(x=>x.trim().toUpperCase()))];
+  if(value.some(x=>typeof x!=="string"||x.length>30||!canonicalSymbol(x)))throw new QuoteError(400,"INVALID_CODE");
+  const codes=[...new Set(value.map(input=>{const code=canonicalSymbol(input);if(code===null)throw new QuoteError(400,"INVALID_CODE");return code;}))];
   if(codes.length>max)throw new QuoteError(400,"TOO_MANY_CODES");
   return codes;
 }
@@ -42,7 +43,7 @@ export function createMarketQuotes({apiKey="",fetchImpl=fetch,fetchTw=fetchTaiwa
       if(path==="/quote")url.searchParams.set("country","United States");
       // Server side only; never log the request URL or forward provider errors.
       url.searchParams.set("apikey",apiKey);
-      const res=await fetchImpl(url,{signal:AbortSignal.timeout(5500),redirect:"error",headers:{accept:"application/json"}});
+      const res=await fetchImpl(url,{signal:AbortSignal.timeout(5500),redirect:"manual",headers:{accept:"application/json"}});
       if(!res.ok)throw new Error("US_PROVIDER_FAILED");
       const json=await res.json();
       if(json?.status==="error"){
@@ -83,5 +84,6 @@ export function createMarketQuotes({apiKey="",fetchImpl=fetch,fetchTw=fetchTaiwa
   };
 }
 // Production refresh from the assistant does not depend on a vendor credentials path.
-const defaultMarketQuotes=createMarketQuotes();
-export {defaultMarketQuotes};
+let automatic=createAutomaticMarketQuotes();
+export function configureAutomaticQuotes(options){automatic=createAutomaticMarketQuotes(options)}
+export const defaultMarketQuotes=codes=>automatic(codes);

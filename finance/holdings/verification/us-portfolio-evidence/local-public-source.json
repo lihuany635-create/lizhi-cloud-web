@@ -1,0 +1,28 @@
+{
+  "scope": "fixed_public_symbols_not_production",
+  "checkedAt": "2026-12-08T11:08:02.685Z",
+  "status": "FAILED_OR_UNAVAILABLE",
+  "symbols": [
+    {
+      "code": "US:AAPL",
+      "stock": false,
+      "fx": false,
+      "quotedAt": null,
+      "fxAt": null
+    },
+    {
+      "code": "US:VOO",
+      "stock": false,
+      "fx": false,
+      "quotedAt": null,
+      "fxAt": null
+    },
+    {
+      "code": "US:NVDA",
+      "stock": false,
+      "fx": false,
+      "quotedAt": null,
+      "fxAt": null
+    }
+  ]
+}

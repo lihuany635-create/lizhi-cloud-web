@@ -1,3 +1,5 @@
+import {configureAutomaticQuotes} from '../lizhi-finance-quotes/overseas-quotes.mjs';
+import {publicMarketCache} from '../lizhi-finance-quotes/public-market-cache.mjs';
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.109.0";
 import {handleFinanceSiteRequest} from "./edge-core.mjs";
@@ -46,6 +48,7 @@ const browserBridge=createGoalsBrowserBridge({
     return {id:data.user.id,firstParty:true,allowlisted:true};
   }
 });
+configureAutomaticQuotes({enabled:Deno.env.get("LIZHI_FINANCE_US_AUTOMATIC_ENABLED")!=="false",cacheAdapter:publicMarketCache(db)});
 Deno.serve(request=>{
   const pathname=new URL(request.url).pathname;
   if(pathname.endsWith("/ui/goals")){

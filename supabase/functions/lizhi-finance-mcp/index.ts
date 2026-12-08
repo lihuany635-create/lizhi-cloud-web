@@ -1,3 +1,5 @@
+import {configureAutomaticQuotes} from '../lizhi-finance-quotes/overseas-quotes.mjs';
+import {publicMarketCache} from '../lizhi-finance-quotes/public-market-cache.mjs';
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.109.0";
 import { createMcpHandler, McpServer } from "npm:@modelcontextprotocol/server@2.3.1";
@@ -224,6 +226,7 @@ const app = pipeline([
   });
   return handler.fetch(req);
 });
+configureAutomaticQuotes({enabled:Deno.env.get("LIZHI_FINANCE_US_AUTOMATIC_ENABLED")!=="false",cacheAdapter:publicMarketCache(admin)});
 Deno.serve(async (req: Request) => {
   const origin = req.headers.get("origin");
   if (origin && !allowedOrigins.has(origin)) return new Response("Forbidden origin", { status: 403 });
