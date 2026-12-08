@@ -165,5 +165,21 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
   assert.equal((await pg.query("select has_function_privilege('authenticated','public.lizhi_finance_public_market_cache_batch(jsonb)','execute') as allowed")).rows[0].allowed,false);
 
 
+  // Reported decimal client regression, exercised against real isolated SQL and verified readback.
+  const decimalInput={request_id:crypto.randomUUID(),code:'SPCX',shares:19,avg_cost:147.2,tax_category:'auto',fee_schedule:{broker:'Synthetic precision test',rate:0.001425,perShare:1e-8,minimum:0,flat:0.1,regulatoryRate:3e-8}};
+  const decimalCreated=await write('finance_holding_create',decimalInput);
+  assert.equal(decimalCreated.read_back_verified,true);assert.equal(Number(decimalCreated.holding.avg_cost),147.2);assert.equal(Number(decimalCreated.holding.shares),19);
+  assert.equal((await write('finance_holding_create',decimalInput)).status,'already_applied');
+  const decimalEdited=await write('finance_holding_update',{request_id:crypto.randomUUID(),holding_id:decimalCreated.holding.id,expected_version:1,fields:{avg_cost:147.2345,shares:1e-6,fee_schedule:decimalInput.fee_schedule}});
+  assert.equal(decimalEdited.read_back_verified,true);assert.equal(Number(decimalEdited.current_holding.avg_cost),147.2345);assert.equal(Number(decimalEdited.current_holding.shares),1e-6);assert.equal(decimalEdited.current_holding.version,2);
+  assert.equal(decimalEdited.current_holding.fee_schedule.perShare,1e-8);
+  await assert.rejects(()=>write('finance_holding_update',{request_id:crypto.randomUUID(),holding_id:decimalCreated.holding.id,expected_version:1,fields:{avg_cost:147.2}}),e=>e.code==='HOLDINGS_VERSION_CONFLICT');
+  const decimalRemote=await holdingsReport({admin,uid:A,fetchQuotesImpl:async()=>({quotes:{}})});
+  assert.equal(decimalRemote.holdings.find(h=>h.id===decimalCreated.holding.id).shares,1e-6);
+  const d5=device();assert.equal((await d5.sync.sync()).state,'ok');assert.equal((await d5.store.list()).find(h=>h.id===decimalCreated.holding.id).shares,1e-6);
+  const invalidRpc=await admin.rpc('lizhi_finance_holding_write',{p_owner:A,p_request_id:crypto.randomUUID(),p_action:'update',p_holding_id:decimalCreated.holding.id,p_expected_version:2,p_fields:{avg_cost:147.20001}});
+  assert.ok(invalidRpc.error);assert.match(invalidRpc.error.message,/HOLDINGS_INVALID_ARGS/);
+  assert.equal((await pg.query('select count(*) n from public.lizhi_finance_records')).rows[0].n,ledgerBefore);
+
  }finally{await pg.close();}
 });

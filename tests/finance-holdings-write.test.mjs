@@ -101,3 +101,29 @@ test("HWRITE-12 visible holdings poll cloud even off market, pause during edits 
  ui.setActive(false);assert.ok(cleared.includes(poll));
  }finally{Object.assign(globalThis,saved);}
 });
+
+test('HWRITE-DECIMAL canonical decimal validation accepts legal amounts without binary multipleOf',async()=>{
+ const {hasDecimalPlaces}=await import('../supabase/functions/lizhi-finance-site-mcp/finance-holdings-write-contract.mjs');
+ const Domain=(await import('node:module')).createRequire(import.meta.url)('../finance/holdings/holdings-domain.js');
+ assert.equal(Number.isInteger(147.2/0.0001),false,'reproduce the client floating multipleOf failure');
+ const fee={broker:'Isolated decimal test',rate:0.001425,perShare:1e-8,minimum:0,flat:0.1,regulatoryRate:3e-8};
+ for(const [value,places,expected]of [[147.2,4,true],[0.1,4,true],[11.57,4,true],[147.2001,4,true],[147.20001,4,false],[147.20000000000002,4,false],[0.1+0.2,4,false],[1e-6,6,true],[0.125001,6,true],[1e-7,6,false],[1e-8,8,true],[1e-9,8,false],[NaN,4,false],[Infinity,4,false],['147.2',4,false],[null,4,false]]){
+  assert.equal(hasDecimalPlaces(value,places),expected,String(value));assert.equal(Domain.hasDecimalPlaces(value,places),expected,String(value));
+ }
+ for(const shares of [19,0.1,0.125001,1e-6]){
+  const original={request_id:REQUEST,code:'SPCX',shares,avg_cost:147.2,tax_category:'auto',fee_schedule:fee};
+  const created=validate('finance_holding_create',original);assert.equal(created.ok,true);assert.equal(created.args.fields.avg_cost,147.2);assert.equal(created.args.fields.shares,shares);assert.deepEqual(created.args.fields.fee_schedule,fee);
+  const updated=validate('finance_holding_update',{request_id:REQUEST,holding_id:'isolated-only',expected_version:1,fields:{shares,avg_cost:147.2,fee_schedule:fee}});assert.equal(updated.ok,true);assert.equal(updated.args.fields.avg_cost,147.2);
+  const browser=Domain.validateHolding({code:'SPCX',shares,avgCost:147.2,feeSchedule:fee});assert.equal(browser.shares,shares);assert.equal(browser.avgCost,147.2);
+ }
+ for(const name of ['finance_holding_create','finance_holding_update'])assert.doesNotMatch(JSON.stringify(FINANCE_HOLDING_WRITE_TOOLS.find(t=>t.name===name).inputSchema),/multipleOf/);
+ const base={request_id:REQUEST,code:'SPCX',shares:19,avg_cost:147.2,tax_category:'auto'};
+ for(const extra of [{avg_cost:147.20001},{shares:0.1234567},{shares:0},{shares:-1},{avg_cost:0},{avg_cost:Infinity},{owner_id:OWNER},{user_id:OWNER},{note:'not allowed'}])assert.equal(validate('finance_holding_create',{...base,...extra}).ok,false);
+ for(const key of ['rate','perShare','minimum','flat','regulatoryRate']){
+  assert.equal(validate('finance_holding_create',{...base,fee_schedule:{...fee,[key]:1e-9}}).ok,false,key);
+  assert.equal(validate('finance_holding_update',{request_id:REQUEST,holding_id:'isolated-only',expected_version:1,fields:{fee_schedule:{...fee,[key]:1e-9}}}).ok,false,key);
+  assert.throws(()=>Domain.normalizeUsFees({...fee,[key]:1e-9}));
+ }
+ assert.equal(validate('finance_holding_create',{...base,code:'2330',shares:0.1}).ok,false,'TW still requires whole shares');
+ assert.equal(validate('finance_holding_update',{request_id:REQUEST,holding_id:'isolated-only',expected_version:0,fields:{avg_cost:147.2}}).ok,false,'CAS is mandatory');
+});

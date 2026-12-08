@@ -1,3 +1,4 @@
+import {hasDecimalPlaces} from "../lizhi-finance-site-mcp/finance-holdings-write-contract.mjs";
 // Read-only holdings tools shared by the ChatGPT finance MCPs (OAuth plugin and private Site).
 // Owner-scoped reads only (every query filters the verified owner); no writes, no trading.
 import {summarize,computeHolding,normalizeFees,DEFAULT_FEES} from "./finance-holdings-math.mjs";
@@ -24,7 +25,7 @@ export async function readOwnerHoldings(admin,uid){
   if(rows.length>MAX_ROWS)throw new Error("HOLDINGS_ROW_LIMIT_EXCEEDED");
   return rows.map(row=>{
     const shares=Number(row.shares),avgCost=Number(row.avg_cost),taxCategory=row.tax_category??"auto";
-    if(!CODE_RE.test(String(row.code))||!Number.isFinite(shares)||shares<=0||Number(shares.toFixed(6))!==shares||(!String(row.code).startsWith("US:")&&!Number.isSafeInteger(shares))||!(avgCost>0)||!TAX.has(taxCategory))throw new Error("INVALID_HOLDING_DATA");
+    if(!CODE_RE.test(String(row.code))||!Number.isFinite(shares)||shares<=0||!hasDecimalPlaces(shares,6)||(!String(row.code).startsWith("US:")&&!Number.isSafeInteger(shares))||!(avgCost>0)||!TAX.has(taxCategory))throw new Error("INVALID_HOLDING_DATA");
     return {id:String(row.id),code:String(row.code),name:String(row.name||"").slice(0,40),shares,avgCost,taxCategory,feeSchedule:row.fee_schedule??null,version:Number.isSafeInteger(Number(row.version))&&Number(row.version)>=1?Number(row.version):null,updatedAt:row.updated_at};
   });
 }
