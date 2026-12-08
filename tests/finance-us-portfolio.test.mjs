@@ -108,3 +108,14 @@ test('partial valuations never present a priced subtotal share as complete inves
  const s=Edge.summarize([holding,{...holding,id:'missing',code:'US:VOO'}],{'US:AAPL':quote},undefined,now);
  assert.equal(s.rows[0].weight,null);assert.equal(s.rows[0].knownWeightPct,100);assert.equal(s.rows[0].weightBasis,'priced_subtotal');assert.equal(s.netValue,null);
 });
+
+test('formal-source requests identify the public client; HTTP/JSON/network failures remain distinct and sanitized',async()=>{
+ for(const [fetchImpl,expected]of [
+  [async(u,o)=>{assert.match(o.headers['user-agent'],/lizhi-finance-quotes/);assert.equal(o.headers.authorization,undefined);return new Response('',{status:429})},'US_HTTP_429'],
+  [async()=>new Response('bad-json'),'US_INVALID_RESPONSE'],
+  [async()=>{throw Error('private-transport-detail')},'US_NETWORK_ERROR']
+ ]){
+  const out=await createAutomaticMarketQuotes({now:()=>now,fetchImpl})(['AAPL']);
+  assert.equal(out.upstreamErrors['US:AAPL'],expected);assert.equal(out.upstreamErrors['USD/TWD'],expected);assert.doesNotMatch(JSON.stringify(out),/private-transport-detail/);
+ }
+});

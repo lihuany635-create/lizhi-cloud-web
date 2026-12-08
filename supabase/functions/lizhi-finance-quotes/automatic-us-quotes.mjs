@@ -37,23 +37,24 @@ export function validCached(code,v,now=Date.now()){
 }
 export function createAutomaticMarketQuotes({fetchImpl=fetch,fetchTw=taiwanQuotes,now=Date.now,cacheAdapter=null,enabled=true}={}){
  const cache=new Map(),pending=new Map();
- async function get(code,outerSignal,persisted,saves){
+ async function get(code,outerSignal,persisted,saves,errors){
   let old=cache.get(code);if(old&&now()-old.fetched<TTL)return {...old.value};
   if(pending.has(code))return pending.get(code);
   const work=(async()=>{
    if(!old&&validCached(code,persisted?.[code],now()))old={value:persisted[code],fetched:Date.parse(persisted[code].cachedAt)};
-   if(!enabled||outerSignal?.aborted)return old?{...old.value,stale:true}:null;
+   if(!enabled||outerSignal?.aborted){errors[code]=!enabled?'US_AUTOMATIC_DISABLED':'US_TIMEOUT';return old?{...old.value,stale:true}:null;}
    const symbol=code==='USD/TWD'?'TWD=X':code.slice(3).replace('.', '-'),url=new URL('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol));
    url.searchParams.set('interval','1d');url.searchParams.set('range','5d');
    try{
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),5000);
-    let value;try{const res=await fetchImpl(url,{headers:{accept:'application/json'},redirect:'manual',signal:outerSignal?AbortSignal.any([controller.signal,outerSignal]):controller.signal});
+    let value;try{const res=await fetchImpl(url,{headers:{accept:'application/json','user-agent':'Mozilla/5.0 (compatible; lizhi-finance-quotes)'},redirect:'manual',signal:outerSignal?AbortSignal.any([controller.signal,outerSignal]):controller.signal});
      if(!res.ok)throw Error('US_HTTP_'+res.status);value=parseYahooChart(code,await boundedJson(res),now());if(!value)throw Error('US_INVALID_RESPONSE');
     }finally{clearTimeout(timer)}
     if(old&&Date.parse(value.quotedAt||value.at)<Date.parse(old.value.quotedAt||old.value.at))return {...old.value,stale:true,staleReason:'out_of_order'};
     saves[code]={...value,cachedAt:new Date(now()).toISOString()};
     cache.set(code,{value,fetched:now()});if(cache.size>200)cache.delete(cache.keys().next().value);return {...value};
-   }catch{
+   }catch(error){
+    errors[code]=/^US_(?:HTTP_\d{3}|INVALID_RESPONSE|RESPONSE_TOO_LARGE)$/.test(error?.message||'')?error.message:(error?.name==='SyntaxError'?'US_INVALID_RESPONSE':outerSignal?.aborted||error?.name==='AbortError'?'US_TIMEOUT':'US_NETWORK_ERROR');
     // An outage never overwrites the last valid price or advances its source time.
     if(old)return {...old.value,stale:true,staleReason:'upstream_unavailable',lastSuccessfulFetch:new Date(old.fetched).toISOString()};
     return null;
@@ -63,17 +64,17 @@ export function createAutomaticMarketQuotes({fetchImpl=fetch,fetchTw=taiwanQuote
  return async function quotes(input){
   if(!Array.isArray(input)||!input.length||input.length>200)throw new QuoteError(400,'TOO_MANY_CODES');
   const codes=[...new Set(input.map(canonicalSymbol))];if(codes.includes(null))throw new QuoteError(400,'INVALID_CODE');
-  let persisted={};const saves={};
+  let persisted={};const saves={},errors={};
   if(cacheAdapter&&codes.some(c=>US.test(c)&&(!cache.has(c)||now()-cache.get(c).fetched>=TTL))){try{persisted=await cacheAdapter.loadMany([...codes.filter(c=>US.test(c)),'USD/TWD']);}catch{}}
   const budget=new AbortController(),deadline=setTimeout(()=>budget.abort(),7000);
   const us=codes.filter(c=>US.test(c)),tw=codes.filter(c=>TW.test(c)),out={quotes:{},failed:[],missing:[],fetchedAt:new Date(now()).toISOString(),source:'mixed-market'};
   const twJob=tw.length?Promise.resolve().then(()=>fetchTw(tw)).then(r=>{Object.assign(out.quotes,r.quotes);out.failed.push(...r.failed||[]);out.missing.push(...r.missing||[])},()=>out.failed.push(...tw)):Promise.resolve();
-  let fx=null;const fxJob=us.length?get('USD/TWD',budget.signal,persisted,saves).then(r=>{fx=r}):Promise.resolve();let next=0;
+  let fx=null;const fxJob=us.length?get('USD/TWD',budget.signal,persisted,saves,errors).then(r=>{fx=r}):Promise.resolve();let next=0;
   const jobs=us;
-  await Promise.all(Array.from({length:Math.min(4,jobs.length)},async()=>{while(next<jobs.length){const code=jobs[next++],q=await get(code,budget.signal,persisted,saves);if(q)out.quotes[code]=q;else out.failed.push(code)}}));
+  await Promise.all(Array.from({length:Math.min(4,jobs.length)},async()=>{while(next<jobs.length){const code=jobs[next++],q=await get(code,budget.signal,persisted,saves,errors);if(q)out.quotes[code]=q;else out.failed.push(code)}}));
   await Promise.all([twJob,fxJob]);for(const code of us)if(out.quotes[code])out.quotes[code]={...out.quotes[code],fx};
   clearTimeout(deadline);
   if(cacheAdapter&&Object.keys(saves).length){try{await cacheAdapter.saveMany(saves)}catch{/* Read-only valuation remains valid when cache persistence fails. */}}
-  return out;
+  out.upstreamErrors=errors;return out;
  };
 }
