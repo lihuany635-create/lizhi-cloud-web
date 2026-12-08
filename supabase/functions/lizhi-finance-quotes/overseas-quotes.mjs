@@ -9,7 +9,7 @@ export function normalizeMarketCodes(value,max=30){
   if(!Array.isArray(value)||!value.length)throw new QuoteError(400,"CODES_REQUIRED");
   if(value.length>500)throw new QuoteError(400,"TOO_MANY_CODES");
   if(value.some(x=>typeof x!=="string"||x.length>30||!canonicalSymbol(x)))throw new QuoteError(400,"INVALID_CODE");
-  const codes=[...new Set(value.map(canonicalSymbol))];
+  const codes=[...new Set(value.map(input=>{const code=canonicalSymbol(input);if(code===null)throw new QuoteError(400,"INVALID_CODE");return code;}))];
   if(codes.length>max)throw new QuoteError(400,"TOO_MANY_CODES");
   return codes;
 }

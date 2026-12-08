@@ -1,0 +1,46 @@
+{
+  "scope": "fixed_public_symbols_not_production",
+  "checkedAt": "2026-12-08T11:13:59.789Z",
+  "status": "PASS",
+  "transport": [
+    {
+      "symbol": "AAPL",
+      "httpStatus": 200
+    },
+    {
+      "symbol": "VOO",
+      "httpStatus": 200
+    },
+    {
+      "symbol": "TWD=X",
+      "httpStatus": 200
+    },
+    {
+      "symbol": "NVDA",
+      "httpStatus": 200
+    }
+  ],
+  "symbols": [
+    {
+      "code": "US:AAPL",
+      "stock": true,
+      "fx": true,
+      "quotedAt": "2026-12-07T21:00:01.000Z",
+      "fxAt": "2026-12-08T11:13:51.000Z"
+    },
+    {
+      "code": "US:VOO",
+      "stock": true,
+      "fx": true,
+      "quotedAt": "2026-12-07T21:00:00.000Z",
+      "fxAt": "2026-12-08T11:13:51.000Z"
+    },
+    {
+      "code": "US:NVDA",
+      "stock": true,
+      "fx": true,
+      "quotedAt": "2026-12-07T21:00:00.000Z",
+      "fxAt": "2026-12-08T11:13:51.000Z"
+    }
+  ]
+}

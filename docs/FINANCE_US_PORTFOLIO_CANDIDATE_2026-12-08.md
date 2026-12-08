@@ -1,6 +1,6 @@
 # 美股正式持股擴充｜需求確認與候選計畫
 
-狀態：開發中、未部署，待本人批准。基線 main b349332（PR128）；原私人Site v12，沿用原帳戶、持股資料表與/mcp。
+狀態：候選已封裝、未部署，待本人批准。基線 main b349332（PR128）；原私人Site v12，沿用原帳戶、持股資料表與/mcp。
 
 ## 本人已確認
 支援美股股票/ETF、整股及小數股、美元成本，自動報價/美元兌台幣參考匯率，原幣及台幣市值/成本/損益/權重，台美分項與合併。既有26工具直接擴充；本人驗證、RLS、CAS、持久request_id、軟刪除與成功讀回維持。私人備註不上傳，不執行買賣/轉帳，不新增Site或資料庫。
@@ -59,6 +59,13 @@ PR128額外人工`finance_us_valuation_refresh`退出對外目錄，呼叫明確
 
 ## 尚未驗收及遷移限制
 
-**NOT_TESTED**：新候選正式Site/Edge/一般ChatGPT原生26工具、正式自動行情/FX、真手機/第二帳號/撤權、本人美股實際登記及券商費核對。候選沒有更動任何正式財務紀錄。
+**NOT_TESTED**：新候選正式Site/Edge/一般ChatGPT原生26工具、正式Edge上的自動行情/FX、真手機/第二帳號/撤權、本人美股實際登記及券商費核對。候選沒有更動任何正式財務紀錄。
 
 `legacy-us-plan.mjs`是唯讀planner，要求本人提供完整id/code/shares/version manifest、確切帳戶ID/版本、當前有效自動行情及方向正確FX。它不執行任何帳戶更新；規劃不是日後可重用授權憑證。**原子持股版本重核與帳戶封存執行器尚未實作，正式遷移不在本候選內自動進行**；既有兩次帳戶工具呼叫不足以保證並行原子性。需本人持股登記與市值確認後，先完成執行前原子重核方案再操作，不能先排除90704再聲稱完整遷移。「美金(略算)」及正式歷史資料保持不動。
+
+
+## CI 外部來源證據補充
+
+候選初版 `eb530347b1a6156b2da597964dee1b5cb9c7321b` 的 GitHub Actions run `48047663413` 已實際驗證 **AAPL、VOO、NVDA、TWD=X 全部HTTP200**，股票與FX格式/方向/來源時間全部有效，檔案 `finance/holdings/verification/us-portfolio-evidence/ci-public-source-eb5303.json`；artifact ID16161876032，digest sha256:109884395e5eec64119317c7226d24a83695315bf45c1bf34d5093d3f3da2f4d。此為CI固定公開代號live，**不是正式Edge或本人持股端到端驗收**。本機網路失敗證據仍保留。
+
+同次CI：PostgreSQL16隔離與台/美小數持久防重多連線競爭全部通過；原26工具/833回歸通過；Deno發現normalizeMarketCodes回傳推斷含null，已以分支throw收窄為string（保留非法格式拒絕），後續精確SHA CI為準。其餘14個workflow通過。
