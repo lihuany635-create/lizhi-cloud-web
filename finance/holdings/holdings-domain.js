@@ -22,10 +22,24 @@
     return {category:c,resolved,rate,basis:c==="auto"?"estimated_from_code":"owner_set"};
   }
 
+// Count places in the canonical decimal representation; never divide by a binary fraction.
+// No epsilon or rounding: e.g. 0.1 + 0.2 remains over-precision and is rejected.
+  function hasDecimalPlaces(value,places){
+ if(typeof value!=="number"||!Number.isFinite(value)||!Number.isInteger(places)||places<0)return false;
+ const [coefficient,exponent="0"]=value.toString().toLowerCase().split("e");
+ const fraction=(coefficient.split(".")[1]||"").replace(/0+$/,"");
+ return Math.max(0,fraction.length-Number(exponent))<=places;
+}
+
   function parseDecimal(input,field,label,{max=1e9,digits=4}={}){
+    if(typeof input==="number"){
+      if(!hasDecimalPlaces(input,digits))throw fail(field,`${label}小數位數超出限制。`);
+      if(!(input>0)||input>max)throw fail(field,`${label}超出範圍。`);
+      return input;
+    }
     const text=String(input??"").trim().replace(/,/g,"");
     if(!/^\d+(\.\d+)?$/.test(text))throw fail(field,`${label}必須是正數。`);
-    const decimals=(text.split(".")[1]||"").length;
+    const decimals=(text.split(".")[1]||"").replace(/0+$/,"").length;
     if(decimals>digits)throw fail(field,digits?`${label}最多 ${digits} 位小數。`:`${label}必須是整數。`);
     const value=Number(text);
     if(!(value>0)||value>max)throw fail(field,`${label}超出範圍。`);
@@ -52,7 +66,7 @@
     const keys=["broker","rate","perShare","minimum","flat","regulatoryRate"];
     if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k))||!keys.every(k=>Object.hasOwn(value,k)))throw fail("feeSchedule","美股券商費率設定不完整。");
     if(typeof value.broker!=="string"||!value.broker.trim()||value.broker.length>60)throw fail("feeSchedule","券商名稱不正確。");
-    for(const k of keys.slice(1))if(typeof value[k]!=="number"||!Number.isFinite(value[k])||value[k]<0||value[k]>(["rate","regulatoryRate"].includes(k)?0.1:1000)||Number(value[k].toFixed(8))!==value[k])throw fail("feeSchedule","美股費率超出範圍。");
+    for(const k of keys.slice(1))if(typeof value[k]!=="number"||!Number.isFinite(value[k])||value[k]<0||value[k]>(["rate","regulatoryRate"].includes(k)?0.1:1000)||!hasDecimalPlaces(value[k],8))throw fail("feeSchedule","美股費率超出範圍。");
     return {...value};
   }
   function normalizeFees(input={}){
@@ -163,5 +177,5 @@
     });
   }
 
-  return Object.freeze({CODE_RE,DEFAULT_FEES,TAX_CATEGORIES,isEtf,taxRule,validateHolding,normalizeUsFees,normalizeFees,sellCosts,computeHolding,summarize,insights,aiContext});
+  return Object.freeze({CODE_RE,DEFAULT_FEES,TAX_CATEGORIES,hasDecimalPlaces,isEtf,taxRule,validateHolding,normalizeUsFees,normalizeFees,sellCosts,computeHolding,summarize,insights,aiContext});
 });

@@ -56,7 +56,7 @@
   "./finance/budget/budget-defaults.js?v=1",
   "./finance/budget/budget-sync.js?v=1",
   "./finance/budget/budget-ui.js?v=3",
-  "./finance/holdings/holdings-domain.js?v=7",
+  "./finance/holdings/holdings-domain.js?v=8",
   "./finance/holdings/holdings-store.js?v=4",
   "./finance/holdings/holdings-cloud-sync.js?v=6",
   "./finance/holdings/holdings-quotes.js?v=5",

@@ -660,13 +660,13 @@
           "type": "number",
           "minimum": 0.000001,
           "maximum": 1000000000,
-          "multipleOf": 0.000001
+          "description": "Up to 6 decimal places; checked as decimal digits by the server, never rounded."
         },
         "avg_cost": {
           "type": "number",
           "exclusiveMinimum": 0,
           "maximum": 1000000,
-          "multipleOf": 0.0001
+          "description": "USD for US holdings. Up to 4 decimal places; checked as decimal digits by the server, never rounded."
         },
         "fee_schedule": {
           "anyOf": [
@@ -692,26 +692,31 @@
                 },
                 "rate": {
                   "type": "number",
+                  "description": "Up to 8 decimal places; server validates without rounding.",
                   "minimum": 0,
                   "maximum": 0.1
                 },
                 "perShare": {
                   "type": "number",
+                  "description": "Up to 8 decimal places; server validates without rounding.",
                   "minimum": 0,
                   "maximum": 1000
                 },
                 "minimum": {
                   "type": "number",
+                  "description": "Up to 8 decimal places; server validates without rounding.",
                   "minimum": 0,
                   "maximum": 1000
                 },
                 "flat": {
                   "type": "number",
+                  "description": "Up to 8 decimal places; server validates without rounding.",
                   "minimum": 0,
                   "maximum": 1000
                 },
                 "regulatoryRate": {
                   "type": "number",
+                  "description": "Up to 8 decimal places; server validates without rounding.",
                   "minimum": 0,
                   "maximum": 0.1
                 }
@@ -779,13 +784,13 @@
               "type": "number",
               "minimum": 0.000001,
               "maximum": 1000000000,
-              "multipleOf": 0.000001
+              "description": "Up to 6 decimal places; checked as decimal digits by the server, never rounded."
             },
             "avg_cost": {
               "type": "number",
               "exclusiveMinimum": 0,
               "maximum": 1000000,
-              "multipleOf": 0.0001
+              "description": "USD for US holdings. Up to 4 decimal places; checked as decimal digits by the server, never rounded."
             },
             "fee_schedule": {
               "anyOf": [
@@ -811,26 +816,31 @@
                     },
                     "rate": {
                       "type": "number",
+                      "description": "Up to 8 decimal places; server validates without rounding.",
                       "minimum": 0,
                       "maximum": 0.1
                     },
                     "perShare": {
                       "type": "number",
+                      "description": "Up to 8 decimal places; server validates without rounding.",
                       "minimum": 0,
                       "maximum": 1000
                     },
                     "minimum": {
                       "type": "number",
+                      "description": "Up to 8 decimal places; server validates without rounding.",
                       "minimum": 0,
                       "maximum": 1000
                     },
                     "flat": {
                       "type": "number",
+                      "description": "Up to 8 decimal places; server validates without rounding.",
                       "minimum": 0,
                       "maximum": 1000
                     },
                     "regulatoryRate": {
                       "type": "number",
+                      "description": "Up to 8 decimal places; server validates without rounding.",
                       "minimum": 0,
                       "maximum": 0.1
                     }
