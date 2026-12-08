@@ -13,7 +13,7 @@
 })(typeof globalThis!=="undefined"?globalThis:this,function(Domain,root){
   "use strict";
   const TABLE="lizhi_finance_holdings",SETTINGS="lizhi_finance_holdings_settings";
-  const FIELDS="id,user_id,code,name,shares,avg_cost,tax_category,version,created_at,updated_at,deleted_at";
+  const FIELDS="id,user_id,code,name,shares,avg_cost,tax_category,fee_schedule,version,created_at,updated_at,deleted_at";
   const SETTINGS_FIELDS="user_id,fee_discount,min_fee,version,updated_at";
   const PAGE=250,MAX_ROWS=2000;
   const error=(code,cause)=>Object.assign(new Error(code),{code,cause});
@@ -22,14 +22,14 @@
   function toRemote(record,userId){
     const valid=Domain.validateHolding(record);
     return {id:String(record.id),user_id:userId,code:valid.code,name:valid.name,shares:valid.shares,avg_cost:valid.avgCost,
-      tax_category:valid.taxCategory,deleted_at:record.deletedAt||null};
+      tax_category:valid.taxCategory,...(valid.feeSchedule!==undefined?{fee_schedule:valid.feeSchedule}:{}),deleted_at:record.deletedAt||null};
   }
   function fromRemote(row,userId){
     if(!row||row.user_id!==userId)throw error("HOLDINGS_REMOTE_OWNER_MISMATCH");
     const version=Number(row.version);
     if(!Number.isSafeInteger(version)||version<1)throw error("HOLDINGS_REMOTE_INVALID_VERSION");
-    const valid=Domain.validateHolding({code:row.code,shares:String(row.shares),avgCost:String(Number(row.avg_cost)),name:row.name,taxCategory:row.tax_category||"auto"});
-    return {id:String(row.id),ownerId:userId,code:valid.code,name:valid.name,shares:valid.shares,avgCost:valid.avgCost,taxCategory:valid.taxCategory,
+    const valid=Domain.validateHolding({code:row.code,shares:String(row.shares),avgCost:String(Number(row.avg_cost)),name:row.name,taxCategory:row.tax_category||"auto",feeSchedule:row.fee_schedule??null});
+    return {id:String(row.id),ownerId:userId,code:valid.code,name:valid.name,shares:valid.shares,avgCost:valid.avgCost,taxCategory:valid.taxCategory,feeSchedule:valid.feeSchedule??null,
       version,createdAt:iso(row.created_at),updatedAt:iso(row.updated_at),deletedAt:row.deleted_at?iso(row.deleted_at):null};
   }
   function classify(err){
@@ -72,7 +72,7 @@
         const {data:same,error:readErr}=await c.from(TABLE).select(FIELDS).eq("user_id",ownerId).eq("id",row.id).maybeSingle();
         if(readErr||!same)throw error("HOLDINGS_CLOUD_FAILED",readErr);
         const want=toRemote(row,ownerId),got=fromRemote(same,ownerId);
-        if(Number(same.version)===1&&got.code===want.code&&got.shares===want.shares&&got.avgCost===Number(want.avg_cost)&&got.taxCategory===want.tax_category)return same;
+        if(Number(same.version)===1&&got.code===want.code&&got.shares===want.shares&&got.avgCost===Number(want.avg_cost)&&got.taxCategory===want.tax_category&&["broker","rate","perShare","minimum","flat","regulatoryRate"].every(k=>(got.feeSchedule?.[k]??null)===(want.fee_schedule?.[k]??null)))return same;
         throw error("HOLDINGS_VERSION_CONFLICT");
       }
       if(err)throw error(classify(err),err);

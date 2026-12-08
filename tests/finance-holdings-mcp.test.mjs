@@ -58,7 +58,7 @@ test("HMCP-03 holdings report computes P/L and degrades when quotes fail",async(
 test("HMCP-04 quote tool validates codes and caps at 10",async()=>{
   const r=await quotesReport(["2330"],{fetchQuotesImpl:async c=>({quotes:{"2330":QUOTES["2330"]},missing:[],fetchedAt:"t"})});
   assert.equal(r.quotes[0].price,2140);
-  await assert.rejects(()=>quotesReport(["abc"]));
+  await assert.rejects(()=>quotesReport(["invalid?"]));
   await assert.rejects(()=>quotesReport(Array.from({length:11},(_,i)=>String(1100+i))),/TOO_MANY_CODES/);
 });
 

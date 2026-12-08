@@ -8,7 +8,7 @@ const SAFE=new Set(["HOLDINGS_CLOUD_READ_FAILED","HOLDINGS_ROW_LIMIT_EXCEEDED","
 export async function executeFinanceHoldings({db,owner,fetchQuotesImpl},name,args){
   try{
     if(name==="finance_holdings"){
-      const report=await holdingsReport({admin:db,uid:owner,...(fetchQuotesImpl?{fetchQuotesImpl}:{})});
+      const report=await holdingsReport({admin:db,uid:owner,market:args.market||"all",...(fetchQuotesImpl?{fetchQuotesImpl}:{})});
       return {...report,source:"supabase_synced_holdings",read_only:true};
     }
     if(name==="finance_stock_quotes")return {...await quotesReport(args.codes,fetchQuotesImpl?{fetchQuotesImpl}:{}),read_only:true};

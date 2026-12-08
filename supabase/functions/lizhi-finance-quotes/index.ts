@@ -1,3 +1,5 @@
+import {configureAutomaticQuotes} from '../lizhi-finance-quotes/overseas-quotes.mjs';
+import {publicMarketCache} from '../lizhi-finance-quotes/public-market-cache.mjs';
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {createClient} from "npm:@supabase/supabase-js@2.109.0";
 import {defaultMarketQuotes,normalizeMarketCodes} from "./overseas-quotes.mjs";
@@ -28,4 +30,5 @@ async function verifyUser(token:string){
   return {id:data.user.id,allowed};
 }
 
+configureAutomaticQuotes({enabled:Deno.env.get("LIZHI_FINANCE_US_AUTOMATIC_ENABLED")!=="false",cacheAdapter:publicMarketCache(auth)});
 Deno.serve(request=>handleQuoteRequest(request,{ownerUid,verifyUser,cache,normalize:normalizeMarketCodes,fetchMarketQuotes:defaultMarketQuotes}));

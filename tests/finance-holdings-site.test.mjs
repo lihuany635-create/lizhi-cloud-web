@@ -82,13 +82,13 @@ test("HSITE-04 finance_holdings returns only the configured owner's live rows wi
 });
 
 test("HSITE-05 finance_stock_quotes validates strictly",async()=>{
-  for(const bad of [{},{codes:[]},{codes:["abc"]},{codes:["2330","2330"]},{codes:Array.from({length:11},(_,i)=>String(1101+i))},{codes:["2330"],owner:"x"},{codes:"2330"}])
+  for(const bad of [{},{codes:[]},{codes:["invalid?"]},{codes:["2330","2330"]},{codes:Array.from({length:11},(_,i)=>String(1101+i))},{codes:["2330"],owner:"x"},{codes:"2330"}])
     assert.equal(validateFinanceHoldingsTool("finance_stock_quotes",bad).ok,false,JSON.stringify(bad));
   assert.deepEqual(validateFinanceHoldingsTool("finance_stock_quotes",{codes:["00679b"]}),{ok:true,args:{codes:["00679B"]}});
   assert.equal(validateFinanceHoldingsTool("finance_holdings",{month:"2026-12"}).ok,false);
   const ok=await call("tools/call",{name:"finance_stock_quotes",arguments:{codes:["2330"]}},ENABLED);
   assert.equal(ok.isError,false);assert.equal(ok.structuredContent.quotes[0].price,700);
-  const bad=await call("tools/call",{name:"finance_stock_quotes",arguments:{codes:["bad"]}},ENABLED);
+  const bad=await call("tools/call",{name:"finance_stock_quotes",arguments:{codes:["bad?"]}},ENABLED);
   assert.equal(bad.content[0].text,"HOLDINGS_INVALID_ARGS");
 });
 

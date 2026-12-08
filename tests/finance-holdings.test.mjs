@@ -36,9 +36,9 @@ test("HLD-03 summarize totals, weights and missing quotes",()=>{
   const s=Domain.summarize(holdings,{"2330":{price:2140,prevClose:2260},"0050":{price:91.65,prevClose:96.4}});
   assert.equal(s.count,3);assert.equal(s.pricedCount,2);assert.deepEqual(s.missing,["9999"]);
   assert.equal(s.marketValue,2140000+229125);
-  assert.equal(Math.round(s.rows.reduce((t,r)=>t+(r.weight||0),0)),100);
+  assert.ok(s.rows.every(r=>r.weight===null));assert.equal(Math.round(s.rows.reduce((t,r)=>t+(r.knownWeightPct||0),0)),100);
   const notes=Domain.insights(s).map(n=>n.text).join("\n");
-  assert.match(notes,/9999/);assert.match(notes,/集中度/);
+  assert.match(notes,/9999/);assert.doesNotMatch(notes,/集中度/);
   const ctx=Domain.aiContext(s);
   assert.equal(ctx.holdings.length,2);assert.ok(!JSON.stringify(ctx).includes("note"));
 });

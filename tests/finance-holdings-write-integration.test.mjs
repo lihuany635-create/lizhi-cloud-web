@@ -58,6 +58,7 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
   await pg.exec("create role service_role nologin bypassrls;");
   await pg.exec(fs.readFileSync(path.join(root,"finance/holdings/sql/p1-holdings-versioning-candidate.sql"),"utf8"));
   await pg.exec(fs.readFileSync(path.join(root,"finance/holdings/sql/p3-holdings-writes-candidate.sql"),"utf8"));
+  await pg.exec(fs.readFileSync(path.join(root,"finance/holdings/sql/us-fractional-portfolio-candidate.sql"),"utf8"));
   await pg.exec("grant select on public.lizhi_finance_holdings_settings to service_role");
   const admin=client(pg),request_id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const write=(name,args)=>{const v=validateFinanceHoldingWrite(name,args);assert.equal(v.ok,true);return executeFinanceHoldingWrite({db:admin,owner:A},name,v.args)};
@@ -88,7 +89,7 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
   assert.equal((await holdingsReport({admin,uid:A})).holdings.length,0);
   assert.equal((await pg.query("select count(*) as n from public.lizhi_finance_holding_requests")).rows[0].n,3);
   // Add the migration after a fully exercised existing account; then verify U.S. cloud round-trip.
-  await pg.exec(expand(path.join(root,"supabase/migrations/20261208010000_lizhi_finance_us_holdings.sql")));
+  await pg.exec(expand(path.join(root,"finance/holdings/sql/us-fractional-portfolio-candidate.sql")));
   await pg.exec(expand(path.join(root,"supabase/migrations/20261208020000_lizhi_finance_us_valuation_snapshots.sql")));
   const us=await write("finance_holding_create",{request_id:"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",code:"US:AAPL",shares:10,avg_cost:120,tax_category:"auto"});
   assert.equal(us.read_back_verified,true);
@@ -103,7 +104,7 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
   const make=fxQuote=>holdingsReport({admin,uid:A,fetchQuotesImpl:async()=>({quotes:{"US:AAPL":fxQuote},fetchedAt:time})});
   const usd=await make(q);
   assert.equal(usd.holdings[0].native_cost,1320);assert.equal(usd.holdings[0].native_market_value,1650);
-  assert.equal(usd.totals.market_value,53213);
+  assert.equal(usd.totals.market_value,53212.5);
   const noFx=await make({...q,fx:null});
   assert.equal(noFx.totals.market_value,null);assert.deepEqual(noFx.quote_coverage.missing_fx,["US:AAPL"]);
   assert.equal(noFx.holdings[0].native_market_value,1650);
@@ -122,11 +123,46 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
   const snapshots=await d1.sync.readUsValuations();
   assert.equal(snapshots[usId].fx.rate,32.25);
   assert.deepEqual((await client(pg,B).from("lizhi_finance_us_valuations").select("holding_id").eq("user_id",A)).data,[]);
-  assert.equal((await make({...q,fx:null})).totals.market_value,53213,"a saved snapshot survives a later market failure");
+  assert.equal((await make({...q,fx:null})).totals.market_value,53212.5,"a saved snapshot survives a later market failure");
   assert.equal((await d1.store.list()).find(h=>h.id===usId).avgCost,120);
   await write("finance_holding_update",{request_id:"ffffffff-ffff-4fff-8fff-ffffffffffff",holding_id:usId,expected_version:2,fields:{shares:12}});
   assert.deepEqual(await d1.sync.readUsValuations(),{},"RLS hides snapshots from a prior holding version");
   assert.equal((await make({...q,fx:null})).totals.market_value,null);
+
+  // New US fraction/fee candidate: true SQL, durable journal, two devices and owner isolation.
+  const ledgerBefore=(await pg.query("select count(*) n from public.lizhi_finance_records")).rows[0].n;
+  const fee={broker:'Isolated',rate:0.001,perShare:0.005,minimum:1,flat:0.1,regulatoryRate:0.00002};
+  const fractionArgs={request_id:crypto.randomUUID(),code:'VOO',shares:0.125001,avg_cost:120.1234,tax_category:'auto',fee_schedule:fee};
+  const f=await write('finance_holding_create',fractionArgs),fid=f.holding.id;
+  assert.equal(f.holding.shares,0.125001);assert.deepEqual(f.holding.fee_schedule,fee);assert.equal(f.holding.version,1);
+  assert.equal((await write('finance_holding_create',fractionArgs)).status,'already_applied');
+  const d4=device();await d4.sync.sync();const local=(await d4.store.list()).find(h=>h.id===fid);
+  assert.equal(local.shares,0.125001);assert.deepEqual(local.feeSchedule,fee);
+  await d4.store.save({...local,shares:0.250001,note:'fraction-private'}, {id:fid});assert.equal((await d4.sync.sync()).state,'ok');
+  const cloudFraction=(await holdingsReport({admin,uid:A,fetchQuotesImpl:async()=>({quotes:{}})})).holdings.find(h=>h.id===fid);
+  assert.equal(cloudFraction.shares,0.250001);assert.equal(cloudFraction.version,2);assert.ok(!JSON.stringify(cloudFraction).includes('fraction-private'));
+  const editFraction={request_id:crypto.randomUUID(),holding_id:fid,expected_version:2,fields:{shares:0.5,fee_schedule:null}};
+  const f3=await write('finance_holding_update',editFraction);assert.equal(f3.holding.version,3);assert.equal(f3.holding.fee_schedule,null);
+  await assert.rejects(()=>write('finance_holding_update',{...editFraction,request_id:crypto.randomUUID()}),e=>e.code==='HOLDINGS_VERSION_CONFLICT');
+  await assert.rejects(()=>executeFinanceHoldingWrite({db:admin,owner:B},'finance_holding_update',validateFinanceHoldingWrite('finance_holding_update',{...editFraction,request_id:crypto.randomUUID(),expected_version:3}).args));
+  await assert.rejects(()=>pg.query("update public.lizhi_finance_holdings set shares=0.1234567 where id=$1",[fid]),/HOLDINGS_INVALID_ARGS/);
+  await assert.rejects(()=>pg.query("update public.lizhi_finance_holdings set fee_schedule=$1::jsonb where id=$2",[JSON.stringify({...fee,user_id:B}),fid]),/HOLDINGS_INVALID_ARGS/);
+  await write('finance_holding_delete',{request_id:crypto.randomUUID(),holding_id:fid,expected_version:3});
+  const afterDelete=await pg.query('select version,deleted_at,shares from public.lizhi_finance_holdings where id=$1',[fid]);
+  assert.equal(Number(afterDelete.rows[0].version),4);assert.ok(afterDelete.rows[0].deleted_at);assert.equal(Number(afterDelete.rows[0].shares),0.5);
+  await d4.sync.sync();assert.ok(!(await d4.store.list()).some(h=>h.id===fid));
+  // Previously successful receipt remains immutable after later edits/deletion, current state is read back separately.
+  const oldReplay=await write('finance_holding_create',fractionArgs);assert.equal(oldReplay.holding.version,1);assert.equal(oldReplay.current_holding.version,4);assert.ok(oldReplay.current_holding.deleted_at);
+  assert.equal((await pg.query("select count(*) n from public.lizhi_finance_records")).rows[0].n,ledgerBefore);
+  // Public quote cache permissions, allowlist, monotonic source timestamps and batch safety.
+  await pg.exec(fs.readFileSync(path.join(root,'finance/holdings/sql/us-public-market-cache-candidate.sql'),'utf8'));
+  const sourceAt=new Date().toISOString(),payload={code:'US:VOO',currency:'USD',price:123,source:'yahoo-finance',quotedAt:sourceAt,cachedAt:sourceAt};
+  await pg.query('select public.lizhi_finance_public_market_cache_batch($1::jsonb)',[JSON.stringify({'US:VOO':payload})]);
+  await pg.query('select public.lizhi_finance_public_market_cache_batch($1::jsonb)',[JSON.stringify({'US:VOO':{...payload,price:1,quotedAt:new Date(Date.now()-3600000).toISOString()}})]);
+  assert.equal((await pg.query("select payload from public.lizhi_finance_public_market_cache where symbol='US:VOO'")).rows[0].payload.price,123);
+  await assert.rejects(()=>pg.query('select public.lizhi_finance_public_market_cache_batch($1::jsonb)',[JSON.stringify({'US:VOO':{...payload,owner_id:A}})]),/MARKET_CACHE_INVALID/);
+  assert.equal((await pg.query("select has_table_privilege('authenticated','public.lizhi_finance_public_market_cache','select') as allowed")).rows[0].allowed,false);
+  assert.equal((await pg.query("select has_function_privilege('authenticated','public.lizhi_finance_public_market_cache_batch(jsonb)','execute') as allowed")).rows[0].allowed,false);
 
 
  }finally{await pg.close();}

@@ -32,13 +32,13 @@ test("total assets add the USD holding once, with manual estimate excluded by it
  assert.equal(a.assets,49375);assert.equal(a.netWorth,49125);
 });
 test("missing, stale, malformed, and reversed FX never enter TWD totals",()=>{
- for(const rate of [null,{...fx,rate:NaN},{...fx,pair:"TWD/USD"},{...fx,at:"2026-11-30T00:00:00Z"},{...fx,source:"other"}]){
+ for(const rate of [null,{...fx,rate:NaN},{...fx,pair:"TWD/USD"},{...fx,at:"2026-10-30T00:00:00Z"},{...fx,source:"other"}]){
   const s=H.summarize([US,TW],{[US.code]:{...usQuote,fx:rate},[TW.code]:twQuote},undefined,now);
   assert.equal(s.rows[0].nativeMarketValue,1500);
   assert.equal(s.rows[0].missingReason,"usd_twd_missing");
   assert.equal(s.partial,true);assert.equal(s.marketValue,5500);
  }
- const s=H.summarize([US],{[US.code]:{...usQuote,quotedAt:"2026-11-30T00:00:00Z"}},undefined,now);
+ const s=H.summarize([US],{[US.code]:{...usQuote,quotedAt:"2026-10-30T00:00:00Z"}},undefined,now);
  assert.equal(s.pricedCount,0);assert.equal(s.rows[0].missingReason,"us_quote_missing");
 });
 test("provider verifies exact symbol, venue, currency, quote age and FX direction",()=>{
@@ -47,7 +47,7 @@ test("provider verifies exact symbol, venue, currency, quote age and FX directio
  for(const patch of [{symbol:"TWD/USD"},{rate:0},{timestamp:0}])
   assert.equal(normalizeUsdTwd({...fxRaw,...patch},now),null);
  assert.deepEqual(normalizeMarketCodes(["0050","us:brk.b","US:BRK.B"]),["0050","US:BRK.B"]);
- assert.throws(()=>normalizeMarketCodes(["SPACEX"]));
+ assert.deepEqual(normalizeMarketCodes(["SPACEX"]),["US:SPACEX"]);
  assert.throws(()=>normalizeMarketCodes(["US:AAPL?x=1"]));
 });
 test("US data uses fixed host, only ticker/FX request, shares no holding identifiers, caches on repeat",async()=>{
@@ -88,8 +88,8 @@ test("holdings page renders USD price, FX provenance and missing FX states",asyn
  const ui=Ui.create({store,now:()=>new Date(now),quotes:{fetchQuotes:async()=>({quotes:{[US.code]:quote},fetchedAt:iso,failed:[]})}});
  await ui.load();await new Promise(setImmediate);
  let html=ui.render();
- assert.match(html,/US\$150/);assert.match(html,/USD\/TWD 32\.25/);assert.match(html,/Twelve Data/);
+ assert.match(html,/US\$150/);assert.match(html,/USD\/TWD 32\.25/);assert.match(html,/twelve-data/);
  quote={...usQuote,fx:null};await ui.refresh();html=ui.render();
- assert.match(html,/缺匯率，未計入總資產/);assert.match(html,/原幣市值 US\$1,500/);
- assert.equal(ui.assetValuation().pricedCount,0);
+ assert.match(html,/過期估值/);assert.match(html,/原幣市值 US\$1,500/);
+ assert.equal(ui.assetValuation().pricedCount,1);assert.equal(ui.assetValuation().completeMarketValue,null);
 });

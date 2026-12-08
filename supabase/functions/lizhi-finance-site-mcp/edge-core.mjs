@@ -170,7 +170,7 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
   if(frame.method==="initialize")return rpc(requestId,{protocolVersion:"2025-06-18",
     capabilities:{tools:{listChanged:false}},serverInfo:{name:"lizhi-finance-private-site",version:"0.1.0"}});
   if(frame.method==="ping")return rpc(requestId,{});
-  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[]),...(accountToolsEnabled===true?FINANCE_ACCOUNT_TOOLS:[]),...(holdingsToolsEnabled===true&&valuationWritesEnabled===true?[US_VALUATION_TOOL]:[])]});
+  if(frame.method==="tools/list")return rpc(requestId,{tools:[...FINANCE_SITE_TOOLS,...FINANCE_CLOUD_TOOLS,...FINANCE_BUDGET_TOOLS,...(goalToolsEnabled?GOALS_CANDIDATE_MCP:[]),...(holdingsToolsEnabled===true?FINANCE_HOLDINGS_TOOLS:[]),...(holdingsToolsEnabled===true&&holdingsWritesEnabled===true?FINANCE_HOLDING_WRITE_TOOLS:[]),...(accountToolsEnabled===true?FINANCE_ACCOUNT_TOOLS:[])]});
   if(frame.method!=="tools/call")return err(requestId,-32601,"Method unavailable");
   const p=frame.params;
   if(!obj(p)||typeof p.name!=="string")return err(requestId,-32602,"Invalid tool call");
@@ -214,16 +214,7 @@ export async function handleFinanceSiteRequest(req,{db,token,ownerUid,verifyBear
       return fail(requestId,allowed.has(String(error?.code))?String(error.code):"GOALS_DEPENDENCY_UNAVAILABLE");
     }
   }
-  if(p.name===US_VALUATION_TOOL.name){
-    if(holdingsToolsEnabled!==true||valuationWritesEnabled!==true)return fail(requestId,"VALUATION_WRITES_DISABLED");
-    let active=false;
-    try{active=typeof verifyHoldingsOwner==="function"&&await verifyHoldingsOwner()===true;}catch{}
-    if(!active)return fail(requestId,"HOLDINGS_OWNER_NOT_AUTHORIZED");
-    const parsed=validateUsValuation(p.arguments??{});
-    if(!parsed.ok)return fail(requestId,parsed.code);
-    try{return success(requestId,await executeUsValuation({db,owner:ownerUid},parsed.args));}
-    catch(error){const code=String(error?.code||"");return fail(requestId,/^VALUATION_[A-Z_]+$/.test(code)?code:"VALUATION_DEPENDENCY_UNAVAILABLE");}
-  }
+  if(p.name===US_VALUATION_TOOL.name)return fail(requestId,"VALUATION_RETIRED_USE_HOLDINGS");
   if([...FINANCE_HOLDINGS_TOOLS,...FINANCE_HOLDING_WRITE_TOOLS].some(t=>t.name===p.name)){
     // P2 candidate, read-only. Disabled unless the deployment flag is set; like Goals, the Edge
     // re-verifies the configured owner's live Auth account on every call (Site bearer alone is not enough).

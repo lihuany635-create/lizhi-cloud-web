@@ -12,7 +12,9 @@ on:
       - 'supabase/functions/lizhi-finance-site-mcp/**'
       - 'supabase/migrations/*lizhi_finance*holdings*.sql'
       - 'tests/finance-holdings*.test.mjs'
-      - 'tests/finance-us-holdings.test.mjs'
+      - 'tests/finance-us*.test.mjs'
+      - 'finance/sites/us-portfolio-candidate/**'
+      - 'scripts/*finance-us*.mjs'
       - 'tests/finance-us-valuation-trigger.test.mjs'
       - 'supabase/migrations/*lizhi_finance_us_valuation*.sql'
       - 'tests/finance-site-mcp.test.mjs'
@@ -37,7 +39,7 @@ jobs:
         with:
           node-version: '22'
       - name: Holdings, quotes and Site MCP unit/contract tests
-        run: node --test tests/finance-us-valuation-trigger.test.mjs tests/finance-us-holdings.test.mjs tests/finance-asset-overview.test.mjs tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
+        run: node --test tests/finance-us-portfolio.test.mjs tests/finance-us-valuation-trigger.test.mjs tests/finance-us-holdings.test.mjs tests/finance-asset-overview.test.mjs tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
 
       - name: Install pinned disposable PostgreSQL engine for MCP/browser integration
         run: npm install --prefix "$RUNNER_TEMP/holdings-pg" @electric-sql/pglite@0.6.2 --ignore-scripts
@@ -48,8 +50,15 @@ jobs:
 
       - name: Build original private Site candidate (no publish)
         run: |
-          node scripts/build-finance-holdings-site-candidate.mjs "$RUNNER_TEMP/holdings-site-dist"
+          node scripts/build-finance-us-site-candidate.mjs "$RUNNER_TEMP/holdings-site-dist"
           tar -czf "$RUNNER_TEMP/holdings-site-candidate.tar.gz" -C "$RUNNER_TEMP/holdings-site-dist" .
+      - name: Fixed public symbols live source probe (no owner data, diagnostic only)
+        continue-on-error: true
+        run: node scripts/probe-finance-us-public.mjs > "$RUNNER_TEMP/us-source-live.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: finance-us-public-source-probe
+          path: ${{ runner.temp }}/us-source-live.json
       - uses: actions/upload-artifact@v4
         with:
           name: finance-holdings-original-site-candidate
@@ -100,7 +109,8 @@ jobs:
           fi
       - name: Isolated P1-P3 upgrade, receipts, CAS, RLS, tombstones and parallel replay
         run: |
-          psql -h 127.0.0.1 -U postgres -d finance_holdings_disposable -v ON_ERROR_STOP=1 -f finance/holdings/verification/us-isolated-verify.sql | tee "$RUNNER_TEMP/holdings.log"
+          psql -h 127.0.0.1 -U postgres -d finance_holdings_disposable -v ON_ERROR_STOP=1 -f finance/holdings/verification/us-portfolio-isolated-verify.sql | tee "$RUNNER_TEMP/holdings.log"
           grep -q HOLDINGS_P3_ISOLATED_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
-          grep -q HOLDINGS_US_ISOLATED_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
+          grep -q HOLDINGS_US_PORTFOLIO_VERIFY_PASS "$RUNNER_TEMP/holdings.log"
           bash finance/holdings/verification/p3-concurrent.sh
+          bash finance/holdings/verification/us-portfolio-concurrent.sh

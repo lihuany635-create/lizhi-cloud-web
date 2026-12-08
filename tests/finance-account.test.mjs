@@ -3,17 +3,17 @@ import {FINANCE_ACCOUNT_TOOLS,validateFinanceAccount as validate} from '../supab
 import {FINANCE_CANDIDATE_20} from '../finance/sites/holdings-candidate-tools.mjs';
 import {handleFinanceSiteRequest} from '../supabase/functions/lizhi-finance-site-mcp/edge-core.mjs';
 import {executeFinanceAccount} from '../supabase/functions/lizhi-finance-site-mcp/finance-account-edge.mjs';
-import {handleMcp,US_VALUATION_TOOL} from '../finance/sites/accounts-us-release/worker.mjs';
+import {handleMcp,US_VALUATION_TOOL} from '../finance/sites/us-portfolio-candidate/worker.mjs';
 const require=createRequire(import.meta.url),Domain=require('../finance/domain/finance-domain.js');
 const uid='11111111-1111-4111-8111-111111111111',rid='22222222-2222-4222-8222-222222222222',token='a'.repeat(64);
 const frame=(name,args={})=>({jsonrpc:'2.0',id:'test',method:'tools/call',params:{name,arguments:args}});
 const req=f=>new Request('https://local.invalid/mcp',{method:'POST',headers:{authorization:'Bearer '+token,'content-type':'application/json'},body:JSON.stringify(f)});
 const base={db:{from(){}},token,ownerUid:uid,goalToolsEnabled:true,holdingsToolsEnabled:true,holdingsWritesEnabled:true,accountToolsEnabled:true};
-test('27 schemas preserve all accounts and expose one additional valuation tool',async()=>{
+test('26 schemas preserve accounts and extend the existing holding tools',async()=>{
  const f={jsonrpc:'2.0',id:1,method:'tools/list'};
  const backend=(await (await handleFinanceSiteRequest(req(f),{...base,valuationWritesEnabled:true})).json()).result.tools;
  const site=(await (await handleMcp(req(f),{})).json()).result.tools;
- assert.equal(backend.length,27);assert.deepEqual(backend.slice(0,15),FINANCE_CANDIDATE_20.slice(0,15));assert.deepEqual(backend.slice(0,20).map(t=>t.name),FINANCE_CANDIDATE_20.map(t=>t.name));assert.deepEqual(backend.slice(20,26),FINANCE_ACCOUNT_TOOLS);assert.deepEqual(backend[26],US_VALUATION_TOOL);assert.deepEqual(site,backend);
+ assert.equal(backend.length,26);assert.deepEqual(backend.slice(0,15),FINANCE_CANDIDATE_20.slice(0,15));assert.deepEqual(backend.slice(0,20).map(t=>t.name),FINANCE_CANDIDATE_20.map(t=>t.name));assert.deepEqual(backend.slice(20,26),FINANCE_ACCOUNT_TOOLS);assert.deepEqual(site,backend);
 });
 test('six strict contracts reject authority injection, balance overwrite, wrong CAS and unsafe numbers',()=>{
  const create={request_id:rid,name:'Test',type:'bank',initialBalance:100,currency:'TWD',includeInAssets:true};

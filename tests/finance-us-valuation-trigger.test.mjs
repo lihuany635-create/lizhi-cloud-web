@@ -54,9 +54,9 @@ test("valuation tool is separately gated and requires active verified owner",asy
  const db=fake(),base={db,token,ownerUid:owner,holdingsToolsEnabled:true,verifyHoldingsOwner:async()=>true};
  const read=async(method,options,name,args)=>(await(await handleFinanceSiteRequest(req(method,name,args),{...base,...options})).json()).result;
  assert.ok(!(await read("tools/list",{})).tools.some(t=>t.name===name));
- assert.ok((await read("tools/list",{valuationWritesEnabled:true})).tools.some(t=>t.name===name));
- assert.equal((await read("tools/call",{},name,args)).content[0].text,"VALUATION_WRITES_DISABLED");
- assert.equal((await read("tools/call",{valuationWritesEnabled:true,verifyHoldingsOwner:async()=>false},name,args)).content[0].text,"HOLDINGS_OWNER_NOT_AUTHORIZED");
+ assert.ok(!(await read("tools/list",{valuationWritesEnabled:true})).tools.some(t=>t.name===name));
+ assert.equal((await read("tools/call",{},name,args)).content[0].text,"VALUATION_RETIRED_USE_HOLDINGS");
+ assert.equal((await read("tools/call",{valuationWritesEnabled:true,verifyHoldingsOwner:async()=>false},name,args)).content[0].text,"VALUATION_RETIRED_USE_HOLDINGS");
  assert.equal(db.calls.length,0);
 });
 test("holding page uses matching saved reference, not against a later changed holding",async()=>{
@@ -69,7 +69,7 @@ test("holding page uses matching saved reference, not against a later changed ho
    fx:{pair:"USD/TWD",rate:33,at:iso,source:"bank-of-taiwan",url:fx.url}}})};
  const ui=Ui.create({store,cloud,now:()=>new Date(now),quotes:{fetchQuotes:async()=>({quotes:{},failed:["US:AAPL"],fetchedAt:iso})}});
  await ui.load();await new Promise(setImmediate);
- assert.equal(ui.assetValuation().marketValue,33000);assert.match(ui.render(),/指令已存估值/);assert.match(ui.render(),/臺灣銀行/);
+ assert.equal(ui.assetValuation().marketValue,33000);assert.match(ui.render(),/指令已存估值/);assert.match(ui.render(),/bank-of-taiwan/);
  h={...h,shares:11,dirty:true};await ui.action("cloud-sync");
  assert.equal(ui.assetValuation().pricedCount,0);assert.doesNotMatch(ui.render(),/指令已存估值/);
 });
