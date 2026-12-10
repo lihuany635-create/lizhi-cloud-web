@@ -44,7 +44,8 @@ test("GOALS-UX-03 form snapshot is per-owner and cloud revision",()=>{
 
 test("GOALS-UX-04 entrypoints and Service Worker preload only the active assets",()=>{
  const index=read("index.html"),loader=read("loader.js"),sw=read("sw.js");
- assert.match(sw,/const CACHE="lizhi-cloud-v183"/);
+ const cacheVersion=Number(sw.match(/const CACHE="lizhi-cloud-v([0-9]+)"/)?.[1]);
+ assert.ok(cacheVersion>=183,"Cache version must retain the Goals refresh release or newer");
  for(const [entry,asset,version]of [
    [index,"finance/styles/home.css","64"],
    [index,"loader.js","19"],

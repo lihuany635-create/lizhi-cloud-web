@@ -46,3 +46,7 @@ Do not merge/publish without owner's approval. Before publishing: review patch a
 After authorized deployment, test new hosted tools and true native file transport with an isolated project, compare web display to MCP, test anonymous/other-owner/forged identity and revoked credentials, check old six tools. Stop on mismatch. Roll back to prior Site v39/source baseline; keep cloud-v2 objects for investigation, do not delete or rewrite legacy/local data. Source rollback must not be treated as data rollback. Restore editable canvas with `imagegraph_restore_version` only; it deliberately preserves current immutable versions, runs and author decisions.
 
 P0 inventory/migration PARTIAL; P1 candidate core PASS; P2 connector-assisted real read/write PASS with optional OAuth NOT_TESTED; P3 31 tools candidate PASS/hosted NOT_TESTED; P4 fixed specs/hash PASS; P5 native chain PASS/OpenArt read-only only; P6 candidate/history/AI review PASS/author real approval pending; P7 shared authority/entry integration PASS/rendered production pending; P8 isolated data/real-image chain PASS, full hosted/no-device acceptance NOT_COMPLETE.
+
+## PR regression follow-up
+
+Initial PR CI caught an invalid Service Worker cache suffix introduced by this candidate. Restored the repository numeric contract at v184, and updated the pre-existing exact-v183 Finance fixture to guard against regression below v183. No Finance product code changed. Extended portal checks: 14 PASS. Full Finance Node regression: 670 PASS. These are local results; hosted PR run status is checked separately.

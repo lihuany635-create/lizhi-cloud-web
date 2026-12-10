@@ -27,5 +27,15 @@
     "pass": 4,
     "fail": 0,
     "fixture_note": "Existing integration VM required renderPhoneAgent stub; no product behavior changed."
+  },
+  "portal_cache_version": "184 (numeric contract preserved)",
+  "ci_correction": "Initial PR checks found non-numeric cache suffix and an exact v183 fixture. Restored numeric v184 and preserved the minimum v183 regression guard; no Finance product behavior changed.",
+  "portal_extended_tests": {
+    "pass": 14,
+    "fail": 0
+  },
+  "finance_regression_after_cache_fix": {
+    "pass": 670,
+    "fail": 0
   }
 }

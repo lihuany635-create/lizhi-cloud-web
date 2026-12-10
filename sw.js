@@ -1,4 +1,4 @@
-const CACHE="lizhi-cloud-v184-imagegraph-candidate";
+const CACHE="lizhi-cloud-v184";
 const FILES=[
   "production/ai-workbench.js?v=3",
   // Frontend for the existing protected Supabase usage route.
