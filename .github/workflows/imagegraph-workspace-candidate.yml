@@ -16,4 +16,5 @@ jobs:
         run: |
           node --check sites-migration/imagegraph-cloud/workspace-index-candidate.mjs
           node --check sites-migration/imagegraph-cloud/workspace-store-candidate.mjs
-          node --test sites-migration/imagegraph-cloud/workspace-store-candidate.test.mjs
+          node --check sites-migration/imagegraph-cloud/workspace-archive-candidate.mjs
+          node --test sites-migration/imagegraph-cloud/workspace-*.test.mjs
