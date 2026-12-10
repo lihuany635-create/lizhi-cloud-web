@@ -1,6 +1,6 @@
 {
   "source": "映構圖片關係生成工作台",
-  "source_commit": "b67461bf15ea7e95f5b882901cecf68925c37972",
+  "source_commit": "c0a0ec43221d941d35f208a084ede5a455299a11",
   "backend": "https://lizhi-image-graph.lihuany635.chatgpt.site",
   "files": [
     {
@@ -13,7 +13,7 @@
     },
     {
       "name": "app.mjs",
-      "sha256": "1beb796e5f317293331b7bb7c5368277d400b894841c33a238daf6cc762de801"
+      "sha256": "4714c61f825858bdced77265aa238ad7722d30fc88876a90350dfeb42d41a02e"
     },
     {
       "name": "asset-actions.mjs",
@@ -49,7 +49,7 @@
     },
     {
       "name": "cloud-project-store.mjs",
-      "sha256": "606e97354651deb771230508fe47e2f7a031c4318f1953b5bba4c19d6e5d6eba"
+      "sha256": "7dedeb17dd762dad361653b31c6e29c1b8c2f96318461c70cf3bf88d017f7f00"
     },
     {
       "name": "cloud.mjs",

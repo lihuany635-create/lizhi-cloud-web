@@ -33,10 +33,10 @@ index 1628d1b..e676edd 100644
 +export default function Home() { redirect('/workbench/index.html?mode=cloud'); }
 diff --git a/docs/IMAGEGRAPH_CLOUD_CANDIDATE.md b/docs/IMAGEGRAPH_CLOUD_CANDIDATE.md
 new file mode 100644
-index 0000000..60b9e25
+index 0000000..442fdb9
 --- /dev/null
 +++ b/docs/IMAGEGRAPH_CLOUD_CANDIDATE.md
-@@ -0,0 +1,48 @@
+@@ -0,0 +1,54 @@
 +# ImageGraph cloud candidate — 2026-12-10
 +
 +Candidate development only. Original Site `appgprj_6ad4d09f2f7c8191b7181766b0ac30f5`, source baseline `955d57af22076a8c84020e358501d4ed417fc686`. No Site, database, audience, OAuth scope or paid provider was created. This commit has not been deployed.
@@ -85,12 +85,18 @@ index 0000000..60b9e25
 +After authorized deployment, test new hosted tools and true native file transport with an isolated project, compare web display to MCP, test anonymous/other-owner/forged identity and revoked credentials, check old six tools. Stop on mismatch. Roll back to prior Site v39/source baseline; keep cloud-v2 objects for investigation, do not delete or rewrite legacy/local data. Source rollback must not be treated as data rollback. Restore editable canvas with `imagegraph_restore_version` only; it deliberately preserves current immutable versions, runs and author decisions.
 +
 +P0 inventory/migration PARTIAL; P1 candidate core PASS; P2 connector-assisted real read/write PASS with optional OAuth NOT_TESTED; P3 31 tools candidate PASS/hosted NOT_TESTED; P4 fixed specs/hash PASS; P5 native chain PASS/OpenArt read-only only; P6 candidate/history/AI review PASS/author real approval pending; P7 shared authority/entry integration PASS/rendered production pending; P8 isolated data/real-image chain PASS, full hosted/no-device acceptance NOT_COMPLETE.
++
++## Release preparation after explicit owner authorization
++
++Owner requested publication in this conversation. Latest separate review document `1ocgGYmCWuIxlG35j0mLy2MOYnga8poQqVsp6RiZ-V7I` was actually read. A: web review now explicitly records authenticated owner-session confirmation and `human_presence_verified:false`; no independent human-presence claim. B: supplied Drive IDs are `connector_claimed` unless the authorized backend actually checks source bytes/metadata; export records distinguish byte verification. No OAuth scope added. C: both run creation and spec compilation validate every distinct version ID, with SHA dedup used only for byte accounting; revoked second same-SHA source is rejected. D: synthetic repeated single-reference tasks reached the 2 MiB document limit at 146 tasks (2,086,280 bytes); failed write preserved state, a new copy was 173,757 bytes. This workload is not a universal capacity guarantee. Capacity is now returned and displayed with an early warning. Partitioned long-term storage remains future work.
++
++382 Node tests and TypeScript pass after these changes. Browser rendering and real hosted cross-account/file transport remain separate acceptance items. Publish original Site only; owner email pin is a runtime secret, not source. Original data and legacy tools remain intact.
 diff --git a/lib/imagegraph-cloud-core.mjs b/lib/imagegraph-cloud-core.mjs
 new file mode 100644
-index 0000000..37e6e83
+index 0000000..92af52a
 --- /dev/null
 +++ b/lib/imagegraph-cloud-core.mjs
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,163 @@
 +import {hash,stable,compile,uid,ROLES} from '../public/workbench/core.mjs';
 +import {applyCanvasBatch} from '../public/workbench/cloud-canvas-mutations.mjs';
 +import {readProvidedImage} from './handoff-files.mjs';
@@ -146,7 +152,8 @@ index 0000000..37e6e83
 + fail(!bucket,'STORAGE_UNAVAILABLE',503);fail(!principal?.id,'AUTH_REQUIRED',401);
 + const ownerKey=hash(principal.id),base=ownerKey.then(h=>'image-graph/cloud-v2/'+h+'/'),projectKey=async id=>(await base)+'projects/'+checkId(id)+'.json',imageKey=async sha=>{fail(!HASH.test(sha),'INVALID_HASH');return (await base)+'images/'+sha};
 + async function load(id){const object=await bucket.get(await projectKey(id));fail(!object,'PROJECT_NOT_FOUND',404);const state=await object.json();fail(state.owner_hash!==await ownerKey,'PROJECT_NOT_FOUND',404);return {state,etag:object.etag};}
-+ async function get(id){const {state,etag}=await load(id);return {project:state.project,etag,revision:state.project.revision};}
++ function capacity(state){return {bytes:new TextEncoder().encode(JSON.stringify(state)).length,max_bytes:MAX_BYTES,receipts:state.receipts.length,max_receipts:MAX_RECEIPTS}}
++ async function get(id){const {state,etag}=await load(id);return {project:state.project,etag,revision:state.project.revision,capacity:capacity(state)};}
 + async function list({cursor,limit=20}={}){fail(!Number.isInteger(limit)||limit<1||limit>50,'INVALID_LIMIT');const page=await bucket.list({prefix:(await base)+'projects/',limit,...cursor?{cursor}:{},include:['customMetadata']});return {projects:page.objects.map(o=>({id:o.customMetadata?.project_id,name:o.customMetadata?.name,revision:Number(o.customMetadata?.revision),archived:o.customMetadata?.archived==='true',assets:Number(o.customMetadata?.assets||0),runs:Number(o.customMetadata?.runs||0),updated_at:o.customMetadata?.updated_at})),next_cursor:page.truncated?page.cursor:null};}
 + async function imageBytes(p,versionId,{forSpec=false}={}){
 +  const v=p.versions.find(v=>v.id===versionId);fail(!v,'IMAGE_VERSION_NOT_FOUND',404);let data;
@@ -155,6 +162,11 @@ index 0000000..37e6e83
 +  fail(data.length!==v.byte_size||rasterMime(data)!==v.mime||await hash(data)!==v.sha256,'IMAGE_INTEGRITY_FAILED',409);
 +  return {version:v,data};
 + }
++ async function validateReferences(p,spec){
++  fail(spec.references.length>8,'REFERENCE_LIMIT',413);let total=0;const versions=new Set(),hashes=new Set();
++  for(const ref of spec.references){if(versions.has(ref.asset_version_id))continue;const {data}=await imageBytes(p,ref.asset_version_id,{forSpec:true});versions.add(ref.asset_version_id);if(!hashes.has(ref.sha256)){total+=data.length;hashes.add(ref.sha256)}fail(total>24*1024*1024,'REFERENCE_LIMIT',413);}
++ }
++ async function driveEvidence(ref,meta){if(!ref)return {};checkDriveRef(ref);let provenance='connector_claimed';if(drive){const live=await drive.read(ref);fail(live.sha256!==meta.sha256||live.mime!==meta.mime||live.data.length!==meta.byte_size,'DRIVE_REFERENCE_MISMATCH',409);provenance='backend_verified'}return {drive_ref:{...structuredClone(ref),provenance},drive_reference_verification:provenance};}
 + async function image(id,versionId){const {project}=await get(id);return imageBytes(project,versionId);}
 + async function putImage(data,mime){const sha=await hash(data);fail(data.length>10*1024*1024||!data.length||rasterMime(data)!==mime,'INVALID_IMAGE');const key=await imageKey(sha),old=await bucket.head(key);if(!old)await bucket.put(key,data,{onlyIf:{etagDoesNotMatch:'*'},httpMetadata:{contentType:mime},customMetadata:{sha256:sha}});return {sha256:sha,mime,byte_size:data.length};}
 + async function mutate(input,{authorAction=false,uploadedImage}={}){
@@ -192,13 +204,13 @@ index 0000000..37e6e83
 +    const id=checkId(payload.asset_id),versionId=checkId(payload.version_id);fail(p.assets.some(a=>a.id===id)||p.versions.some(v=>v.id===versionId),'ASSET_EXISTS',409);fail(!Object.hasOwn(ROLES,payload.kind),'INVALID_ASSET');
 +    let meta;if(uploadedImage)meta=await putImage(uploadedImage,rasterMime(uploadedImage));else if(payload.image_file){const decoded=await readProvidedImage({task_id:project_id,spec_hash:digest,image_file:payload.image_file},{fetchImpl});meta=await putImage(decoded.data,decoded.payload.mime)}else{fail(!drive||!payload.drive_ref,'DRIVE_AUTHORIZATION_REQUIRED',409);const live=await drive.read(checkDriveRef(payload.drive_ref));meta={sha256:live.sha256,mime:live.mime,byte_size:live.data.length};}
 +    if(payload.drive_ref)checkDriveRef(payload.drive_ref);
-+    const version={id:versionId,asset_id:id,name:text(payload.name,500),...meta,source:'cloud_import',created_at:at,...payload.drive_ref?{drive_ref:structuredClone(payload.drive_ref)}:{},cloud_ref:{project_id,version_id:versionId}};
++    const version={id:versionId,asset_id:id,name:text(payload.name,500),...meta,source:'cloud_import',created_at:at,...await driveEvidence(payload.drive_ref,meta),cloud_ref:{project_id,version_id:versionId}};
 +    p.assets.push({id,name:version.name,kind:payload.kind,description:text(payload.description||''),currentVersionId:versionId,version:1,folder_id:null});p.versions.push(version);extra={asset_id:id,version_id:versionId,sha256:meta.sha256};break;}
 +   case 'image.link_drive':{
 +    const version=p.versions.find(v=>v.id===payload.version_id);fail(!version,'IMAGE_VERSION_NOT_FOUND',404);checkDriveRef(payload.drive_ref);
 +    const decoded=await readProvidedImage({task_id:project_id,spec_hash:digest,image_file:payload.image_file},{fetchImpl});
 +    fail(decoded.payload.sha256!==version.sha256||decoded.payload.mime!==version.mime||decoded.data.length!==version.byte_size,'DRIVE_EXPORT_MISMATCH',409);
-+    const link={version_id:version.id,drive_ref:{...payload.drive_ref,provenance:'connector_file_snapshot'},sha256:version.sha256,verified_at:at};
++    const link={version_id:version.id,...await driveEvidence(payload.drive_ref,version),sha256:version.sha256,bytes_verified_at:at};
 +    const links=p.drive_exports??=[];if(!links.some(x=>x.version_id===version.id&&x.drive_ref.file_id===link.drive_ref.file_id))links.push(link);extra={version_id:version.id,drive_file_id:link.drive_ref.file_id,sha256:version.sha256};break;}
 +   case 'asset.archive':{const a=p.assets.find(a=>a.id===payload.asset_id);fail(!a,'ASSET_NOT_FOUND',404);fail(typeof payload.archived!=='boolean','INVALID_FIELDS');a.archived_at=payload.archived?at:null;if(payload.archived){const ids=new Set(p.nodes.filter(n=>n.versionId&&p.versions.find(v=>v.id===n.versionId)?.asset_id===a.id).map(n=>n.id));p.nodes=p.nodes.filter(n=>!ids.has(n.id));p.edges=p.edges.filter(e=>!ids.has(e.from));fixNodeAssets(p);}break;}
 +   case 'asset.update':{
@@ -206,10 +218,10 @@ index 0000000..37e6e83
 +   case 'asset.version':{
 +    const a=p.assets.find(a=>a.id===payload.asset_id);fail(!a,'ASSET_NOT_FOUND',404);checkId(payload.version_id);fail(p.versions.some(v=>v.id===payload.version_id),'VERSION_EXISTS',409);
 +    const decoded=await readProvidedImage({task_id:project_id,spec_hash:digest,image_file:payload.image_file},{fetchImpl}),meta=await putImage(decoded.data,decoded.payload.mime);if(payload.drive_ref)checkDriveRef(payload.drive_ref);
-+    p.versions.push({id:payload.version_id,asset_id:a.id,name:text(payload.name||a.name,500),...meta,source:'cloud_import',created_at:at,...payload.drive_ref?{drive_ref:structuredClone(payload.drive_ref)}:{},cloud_ref:{project_id,version_id:payload.version_id}});a.currentVersionId=payload.version_id;a.version++;extra={version_id:payload.version_id};break;}
++    p.versions.push({id:payload.version_id,asset_id:a.id,name:text(payload.name||a.name,500),...meta,source:'cloud_import',created_at:at,...await driveEvidence(payload.drive_ref,meta),cloud_ref:{project_id,version_id:payload.version_id}});a.currentVersionId=payload.version_id;a.version++;extra={version_id:payload.version_id};break;}
 +   case 'run.create':{
 +    checkId(payload.run_id);fail(p.runs.some(r=>r.id===payload.run_id),'RUN_EXISTS',409);fail(!['chatgpt','openart','manual'].includes(payload.engine),'ENGINE_NOT_SUPPORTED');
-+    const compiled=await compile(p);let total=0;const refs=new Set();for(const r of compiled.spec.references)if(!refs.has(r.sha256)){const {data}=await imageBytes(p,r.asset_version_id,{forSpec:true});total+=data.length;refs.add(r.sha256)}fail(compiled.spec.references.length>8||total>24*1024*1024,'REFERENCE_LIMIT',413);
++    const compiled=await compile(p);await validateReferences(p,compiled.spec);
 +    p.runs.unshift({id:payload.run_id,created_at:at,...compiled,engine:payload.engine,status:'awaiting_import',outputs:[],ai_reviews:[],execution:{state:'prepared',automatic_generation:false},cloud_native:true});extra={run_id:payload.run_id,spec_hash:compiled.spec_hash};break;}
 +   case 'run.control':{
 +    fail(!['cancelled','awaiting_import','deleted','restore'].includes(payload.status),'INVALID_RUN_STATUS');const run=allProjectRuns(p).find(r=>r.id===payload.run_id);fail(!run,'RUN_NOT_FOUND',404);fail(run.read_only_history,'HISTORICAL_RUN_READ_ONLY',409);if(payload.status==='cancelled')cancelTask(p,run.id,at);else if(payload.status==='awaiting_import')resumeTask(p,run.id,at);else if(payload.status==='deleted')deleteTask(p,run.id,at);else restoreTask(p,run.id);break;}
@@ -217,10 +229,10 @@ index 0000000..37e6e83
 +    const run=p.runs.find(r=>r.id===payload.run_id);fail(!run,'RUN_NOT_FOUND',404);fail(run.status==='cancelled','RUN_CANCELLED',409);fail(run.spec_hash!==payload.spec_hash,'SPEC_HASH_MISMATCH',409);checkId(payload.candidate_id);fail(run.outputs.some(o=>o.id===payload.candidate_id),'CANDIDATE_EXISTS',409);
 +    const decoded=uploadedImage?{data:uploadedImage,payload:{mime:rasterMime(uploadedImage)}}:await readProvidedImage({task_id:run.id,spec_hash:run.spec_hash,image_file:payload.image_file},{fetchImpl}),meta=await putImage(decoded.data,decoded.payload.mime);
 +    if(payload.drive_ref)checkDriveRef(payload.drive_ref);
-+    const version={id:payload.candidate_id,asset_id:null,name:text(payload.name,500),...meta,source:'candidate',created_at:at,...payload.drive_ref?{drive_ref:structuredClone(payload.drive_ref)}:{},cloud_ref:{project_id,version_id:payload.candidate_id},parent_run_id:run.id};p.versions.push(version);
++    const version={id:payload.candidate_id,asset_id:null,name:text(payload.name,500),...meta,source:'candidate',created_at:at,...await driveEvidence(payload.drive_ref,meta),cloud_ref:{project_id,version_id:payload.candidate_id},parent_run_id:run.id};p.versions.push(version);
 +    run.outputs.push({id:payload.candidate_id,version:structuredClone(version),decision:'pending',issues:'',reviews:[],provenance:'assistant_generated',provider:run.engine});run.status='needs_review';run.execution={...run.execution,state:'returned',automatic_generation:false};extra={candidate_id:payload.candidate_id,sha256:meta.sha256};break;}
 +   case 'candidate.author_review':{
-+    fail(!authorAction,'AUTHOR_REVIEW_REQUIRES_WEB',403);const run=p.runs.find(r=>r.id===payload.run_id),o=run?.outputs.find(o=>o.id===payload.candidate_id);fail(!o,'CANDIDATE_NOT_FOUND',404);fail(run.status==='cancelled','RUN_CANCELLED',409);fail(!['accepted','rejected'].includes(payload.decision),'INVALID_REVIEW');text(payload.issues||'',4000);o.decision=payload.decision;o.issues=payload.issues||'';o.reviews.push({decision:o.decision,issues:o.issues,reviewer:'owner-web',created_at:at});run.status=run.outputs.every(o=>o.decision!=='pending')?'reviewed':'needs_review';break;}
++    fail(!authorAction,'AUTHOR_REVIEW_REQUIRES_WEB',403);const run=p.runs.find(r=>r.id===payload.run_id),o=run?.outputs.find(o=>o.id===payload.candidate_id);fail(!o,'CANDIDATE_NOT_FOUND',404);fail(run.status==='cancelled','RUN_CANCELLED',409);fail(!['accepted','rejected'].includes(payload.decision),'INVALID_REVIEW');text(payload.issues||'',4000);o.decision=payload.decision;o.issues=payload.issues||'';o.reviews.push({decision:o.decision,issues:o.issues,reviewer:'owner-web',verification:'authenticated_owner_session',human_presence_verified:false,created_at:at});run.status=run.outputs.every(o=>o.decision!=='pending')?'reviewed':'needs_review';break;}
 +   case 'candidate.promote':{
 +    const run=p.runs.find(r=>r.id===payload.run_id),o=run?.outputs.find(o=>o.id===payload.candidate_id);fail(!o,'CANDIDATE_NOT_FOUND',404);fail(o.decision!=='accepted'||!o.reviews.some(r=>r.reviewer==='owner-web'&&r.decision==='accepted'),'AUTHOR_ACCEPTANCE_REQUIRED',403);fail(o.promoted,'CANDIDATE_ALREADY_PROMOTED',409);checkId(payload.asset_id);checkId(payload.version_id);fail(p.versions.some(v=>v.id===payload.version_id),'VERSION_EXISTS',409);
 +    const version={...structuredClone(o.version),id:payload.version_id,asset_id:payload.asset_id,source:'accepted',parent_output_id:o.id,cloud_ref:{project_id,version_id:payload.version_id}};p.versions.push(version);let asset=p.assets.find(a=>a.id===payload.asset_id);if(asset){asset.currentVersionId=version.id;asset.version++}else p.assets.push({id:payload.asset_id,name:'核定｜'+version.name,kind:payload.kind||'continuity',description:'經作者網頁核定',currentVersionId:version.id,version:1,folder_id:null});o.promoted=true;extra={asset_id:payload.asset_id,version_id:payload.version_id};break;}
@@ -242,9 +254,9 @@ index 0000000..37e6e83
 +  const written=await bucket.put(key,bytes,{httpMetadata:{contentType:'application/json'},customMetadata:{project_id,name:p.name.slice(0,150),revision:String(p.revision),updated_at:at,archived:String(!!p.archived_at),assets:String(p.assets.length),runs:String(p.runs.length)},onlyIf:old?{etagMatches:old.etag}:{etagDoesNotMatch:'*'}});
 +  if(!written){const latest=await load(project_id);const won=latest.state.receipts.find(r=>r.request_id===request_id);if(won){fail(won.payload_hash!==digest,'REQUEST_ID_CONFLICT',409);return {...won.result,replayed:true,read_back_verified:true,current_revision:latest.state.project.revision}}throw new CloudError('REVISION_CONFLICT',409,{current_revision:latest.state.project.revision});}
 +  const verified=await load(project_id);fail(!verified.state.receipts.some(r=>r.request_id===request_id&&r.payload_hash===digest),'COMMIT_OUTCOME_UNKNOWN',503,{request_id});
-+  return {...result,etag:written.etag,read_back_verified:true,replayed:false};
++  return {...result,etag:written.etag,capacity:capacity(state),read_back_verified:true,replayed:false};
 + }
-+ async function compileSpec(id,revision){const {project:p}=await get(id);fail(p.revision!==revision,'REVISION_CONFLICT',409,{current_revision:p.revision});const value=await compile(p);let total=0;const refs=new Set();for(const r of value.spec.references)if(!refs.has(r.sha256)){const {data}=await imageBytes(p,r.asset_version_id,{forSpec:true});total+=data.length;refs.add(r.sha256)}fail(value.spec.references.length>8||total>24*1024*1024,'REFERENCE_LIMIT',413);return {...value,project_id:id,revision:p.revision};}
++ async function compileSpec(id,revision){const {project:p}=await get(id);fail(p.revision!==revision,'REVISION_CONFLICT',409,{current_revision:p.revision});const value=await compile(p);await validateReferences(p,value.spec);return {...value,project_id:id,revision:p.revision};}
 + async function history(id){const {state}=await load(id);return {audit:state.audit,versions:state.history.map(h=>({revision:h.revision,updated_at:h.project.updated_at})),receipts:state.receipts.map(r=>r.result)};}
 + return {get,list,mutate,image,compileSpec,history};
 +}
@@ -281,7 +293,7 @@ index 0000000..5905b63
 +}
 diff --git a/lib/imagegraph-mcp.mjs b/lib/imagegraph-mcp.mjs
 new file mode 100644
-index 0000000..1b48450
+index 0000000..daf1aa9
 --- /dev/null
 +++ b/lib/imagegraph-mcp.mjs
 @@ -0,0 +1,86 @@
@@ -302,7 +314,7 @@ index 0000000..1b48450
 + mutation('imagegraph_update_folders','原子建立多層分類資料夾、重新命名、移動素材或移除分類；保留原圖。operations: folder.create(id,name,parent_id)、folder.rename(id,name)、folder.remove(id)、assets.move(asset_ids,folder_id)',{operations:{type:'array',items:obj,minItems:1,maxItems:100}},['operations'],'folder.batch'),
 + mutation('imagegraph_update_canvas','設定畫布視角與節點分組；不模擬滑鼠',{x:{type:'number'},y:{type:'number'},z:{type:'number'},groups:{type:'array',items:obj}},[],'canvas.settings'),
 + mutation('imagegraph_import_drive_asset','匯入私人 Drive 原圖或原生圖片檔。Drive 連接器的授權不會轉移；沒有後端 Drive 授權時需先由連接器取得 image_file，並保留 drive_ref file_id。只建立私人快照',{asset_id:id,version_id:id,name:str,description:str,kind:{type:'string',enum:['identity','scene','pose','composition','style','continuity']},drive_ref:obj,image_file:file},['asset_id','version_id','name','kind'],'asset.import'),
-+ mutation('imagegraph_link_drive_file','保存 Drive 後，以 Drive 連接器實際讀回的 image_file 校驗並關聯檔案；此工具本身不聲稱已上傳 Drive',{version_id:id,drive_ref:obj,image_file:file},['version_id','drive_ref','image_file'],'image.link_drive'),
++ mutation('imagegraph_link_drive_file','保存 Drive 後，以 Drive 連接器實際讀回的 image_file 校驗並關聯檔案；沒有後端 OAuth 時只核對 bytes，來源標為 connector_claimed；此工具本身不聲稱已上傳 Drive',{version_id:id,drive_ref:obj,image_file:file},['version_id','drive_ref','image_file'],'image.link_drive'),
 + mutation('imagegraph_update_asset','修改圖片名稱、說明、分類與標籤',{asset_id:id,name:str,description:str,kind:str,tags:{type:'array',items:str}},['asset_id'],'asset.update'),
 + mutation('imagegraph_archive_asset','可復原移除素材引用，保留原圖與版本；不刪 Drive 檔案',{asset_id:id,archived:{type:'boolean'}},['asset_id','archived'],'asset.archive'),
 + mutation('imagegraph_create_asset_version','建立新的不可變圖片版本，歷史節點不自動換圖',{asset_id:id,version_id:id,name:str,drive_ref:obj,image_file:file},['asset_id','version_id','image_file'],'asset.version'),
@@ -311,7 +323,7 @@ index 0000000..1b48450
 + mutation('imagegraph_return_candidate','回傳真實生成原圖，只建立待本人驗收候選。用目前對話原檔，不可編造；可帶 Drive 檔案關聯',{run_id:id,candidate_id:id,spec_hash:str,name:str,image_file:file,drive_ref:obj},['run_id','candidate_id','spec_hash','name','image_file'],'candidate.return'),
 + mutation('imagegraph_archive_candidate','可復原移除候選顯示，保留原圖、規格與稽核；已加入素材的候選先保留',{run_id:id,candidate_id:id,archived:{type:'boolean'}},['run_id','candidate_id','archived'],'candidate.archive'),
 + mutation('imagegraph_review_candidate','登記 AI 品質檢查，不能冒充作者採用',{run_id:id,candidate_id:id,result:{type:'string',enum:['pass','needs_changes']},note:str},['run_id','candidate_id','result','note'],'candidate.ai_review'),
-+ mutation('imagegraph_promote_candidate','作者已在網頁核定後建立正式素材版本；AI 品質檢查不能代替核定',{run_id:id,candidate_id:id,asset_id:id,version_id:id,kind:str},['run_id','candidate_id','asset_id','version_id'],'candidate.promote'),
++ mutation('imagegraph_promote_candidate','本人登入網頁確認後建立正式素材版本；這是 owner session 確認，不宣稱獨立證實人類實際點擊；AI 品質檢查不能代替確認',{run_id:id,candidate_id:id,asset_id:id,version_id:id,kind:str},['run_id','candidate_id','asset_id','version_id'],'candidate.promote'),
 + mutation('imagegraph_use_candidate_reference','把候選加入素材，明確標示未核定草稿，供下一張參考',{run_id:id,candidate_id:id,asset_id:id,kind:str},['run_id','candidate_id','asset_id'],'candidate.reference'),
 + mutation('imagegraph_restore_version','從保留歷史建立新修訂，收據與操作紀錄不倒退',{revision:integer},['revision'],'project.restore')
 +];
@@ -372,7 +384,7 @@ index 0000000..1b48450
 + }catch(e){return json(errorValue(e),e.status||500);}
 +}
 diff --git a/public/workbench/app.mjs b/public/workbench/app.mjs
-index 6edff8e..475e695 100644
+index 6edff8e..1113a04 100644
 --- a/public/workbench/app.mjs
 +++ b/public/workbench/app.mjs
 @@ -1,3 +1,5 @@
@@ -414,7 +426,7 @@ index 6edff8e..475e695 100644
 -function changed(){dirty=true;p.revision++;p.updated_at=new Date().toISOString();$('#saveStatus').textContent='儲存中…';clearTimeout(saveTimer);saveTimer=setTimeout(persist,220);renderProjectStatus();deviceFolderUI.schedule()}
 -function persist({index=true}={}){if(storageTransition)return Promise.resolve(false);if(!dirty&&p?.storage_token)return Promise.resolve(true);const source=p,snapshot=clone(p);saving=saving.catch(()=>{}).then(async()=>{snapshot.storage_token=source.storage_token;await projectStore.save(snapshot);source.storage_token=snapshot.storage_token;if(p===source&&p.revision===snapshot.revision)dirty=false;let indexError=null;if(index&&directoryProject(snapshot)&&!projectVersions(snapshot).some(v=>v.fs_ref||v.returned_ref))try{await originals.saveIndex(snapshot)}catch(e){indexError=e}if(p.id===snapshot.id)$('#saveStatus').textContent=indexError?'本機索引已保存；資料夾索引待更新':directoryProject(snapshot)?'分類與縮圖已儲存':'本機已儲存';return true}).catch(e=>{$('#saveStatus').textContent=e.code==='project_conflict'?'其他分頁有較新的版本':'儲存失敗，請立即備份';if(e.code==='project_conflict'){clearTimeout(saveTimer);modal('其他分頁已更新此專案',`<p>最新資料已保留。此分頁尚未保存的內容也仍在畫面上。</p><button id="keepConflictCopy" class="primary">另存目前內容為新專案</button> <button id="loadLatestProject">重新開啟最新版本</button>`);$('#keepConflictCopy').onclick=async()=>{try{const copy=importedProject(p,uid());copy.name=p.name+'（衝突副本）';await projectStore.save(copy);p=copy;resetProjectWorkspace();renderAll();$('#modal').close();toast('此分頁內容已另存，原專案保留最新版本')}catch(error){toast(error.message,true)}};$('#loadLatestProject').onclick=async()=>{p=await projectStore.get(p.id);resetProjectWorkspace();renderAll();$('#modal').close();toast('已開啟最新版本')}}else toast('無法儲存，請匯出備份：'+e.message,true);return false});return saving}
 +function changed(){dirty=true;p.revision++;p.updated_at=new Date().toISOString();$('#saveStatus').textContent='儲存中…';clearTimeout(saveTimer);saveTimer=setTimeout(persist,220);renderProjectStatus();if(!cloudMode)deviceFolderUI.schedule()}
-+function persist({index=true}={}){if(storageTransition)return Promise.resolve(false);if(!dirty&&p?.storage_token)return Promise.resolve(true);const source=p,snapshot=clone(p);saving=saving.catch(()=>{}).then(async()=>{snapshot.storage_token=source.storage_token;const attemptedRevision=snapshot.revision;await projectStore.save(snapshot);source.storage_token=snapshot.storage_token;if(p===source){const pendingChanges=p.revision-attemptedRevision;if(projectStore.cloud)p.revision=snapshot.revision+Math.max(0,pendingChanges);if(pendingChanges===0)dirty=false;}let indexError=null;if(index&&directoryProject(snapshot)&&!projectVersions(snapshot).some(v=>v.fs_ref||v.returned_ref))try{await originals.saveIndex(snapshot)}catch(e){indexError=e}if(p.id===snapshot.id)$('#saveStatus').textContent=indexError?'本機索引已保存；資料夾索引待更新':projectStore.cloud?'雲端已儲存':directoryProject(snapshot)?'分類與縮圖已儲存':'本機已儲存';return true}).catch(e=>{$('#saveStatus').textContent=e.code==='project_conflict'?'其他分頁有較新的版本':'儲存失敗，請立即備份';if(e.code==='project_conflict'){clearTimeout(saveTimer);modal('其他分頁已更新此專案',`<p>最新資料已保留。此分頁尚未保存的內容也仍在畫面上。</p><button id="keepConflictCopy" class="primary">另存目前內容為新專案</button> <button id="loadLatestProject">重新開啟最新版本</button>`);$('#keepConflictCopy').onclick=async()=>{try{const copy=importedProject(p,uid());copy.name=p.name+'（衝突副本）';await projectStore.save(copy);p=copy;resetProjectWorkspace();renderAll();$('#modal').close();toast('此分頁內容已另存，原專案保留最新版本')}catch(error){toast(error.message,true)}};$('#loadLatestProject').onclick=async()=>{p=await projectStore.get(p.id);resetProjectWorkspace();renderAll();$('#modal').close();toast('已開啟最新版本')}}else toast('無法儲存，請匯出備份：'+e.message,true);return false});return saving}
++function persist({index=true}={}){if(storageTransition)return Promise.resolve(false);if(!dirty&&p?.storage_token)return Promise.resolve(true);const source=p,snapshot=clone(p);saving=saving.catch(()=>{}).then(async()=>{snapshot.storage_token=source.storage_token;const attemptedRevision=snapshot.revision;await projectStore.save(snapshot);source.storage_token=snapshot.storage_token;if(projectStore.cloud)source._cloud_capacity=snapshot._cloud_capacity;if(p===source){const pendingChanges=p.revision-attemptedRevision;if(projectStore.cloud)p.revision=snapshot.revision+Math.max(0,pendingChanges);if(pendingChanges===0)dirty=false;}let indexError=null;if(index&&directoryProject(snapshot)&&!projectVersions(snapshot).some(v=>v.fs_ref||v.returned_ref))try{await originals.saveIndex(snapshot)}catch(e){indexError=e}if(p.id===snapshot.id)$('#saveStatus').textContent=indexError?'本機索引已保存；資料夾索引待更新':projectStore.cloud?'雲端已儲存':directoryProject(snapshot)?'分類與縮圖已儲存':'本機已儲存';return true}).catch(e=>{$('#saveStatus').textContent=e.code==='project_conflict'?'其他分頁有較新的版本':'儲存失敗，請立即備份';if(e.code==='project_conflict'){clearTimeout(saveTimer);modal('其他分頁已更新此專案',`<p>最新資料已保留。此分頁尚未保存的內容也仍在畫面上。</p><button id="keepConflictCopy" class="primary">另存目前內容為新專案</button> <button id="loadLatestProject">重新開啟最新版本</button>`);$('#keepConflictCopy').onclick=async()=>{try{const copy=importedProject(p,uid());copy.name=p.name+'（衝突副本）';await projectStore.save(copy);p=copy;resetProjectWorkspace();renderAll();$('#modal').close();toast('此分頁內容已另存，原專案保留最新版本')}catch(error){toast(error.message,true)}};$('#loadLatestProject').onclick=async()=>{p=await projectStore.get(p.id);resetProjectWorkspace();renderAll();$('#modal').close();toast('已開啟最新版本')}}else toast('無法儲存，請匯出備份：'+e.message,true);return false});return saving}
  
  async function prepareAccountNavigation(){
   if(busy||storageTransition)throw Error('請等待目前的上傳、搬移或保存操作完成，再登入或登出');
@@ -433,6 +445,15 @@ index 6edff8e..475e695 100644
  function makeEdge(from,role){return {id:uid(),from,to:'generation',role,subject:role==='scene'?'場景 A':role==='style'?'整體畫面':'主角 A',include:role==='identity'?'人物外觀、髮色與服裝':role==='scene'?'場景布局、家具位置':role==='pose'?'人物姿勢與視線':'指定參考內容',exclude:role==='pose'?'人物長相、服裝、背景':role==='identity'?'背景':'',priority:'required',enabled:true}}
  function addNode(assetId,open=true){const a=p.assets.find(a=>a.id===assetId);if(p.nodes.length>=40){toast('單張畫布最多 39 個參考，請先移除不需要的節點',true);return}remember();const n={id:uid(),versionId:a.currentVersionId,x:Math.min(1100,35+Math.floor((p.nodes.length-1)/5)*250),y:45+((p.nodes.length-1)%5)*245};p.nodes.push(n);p.edges.push(makeEdge(n.id,a.kind));selected=n.id;changed();renderAll();fit();if(open){workspaceUI.closePanels({restoreFocus:false});if(innerWidth<=900){$('#mobileSettingsBtn').focus();workspaceUI.openInspector()}}return n}
  let drag=null;function startNodeDrag(event,el){if(event.button!==0)return;event.preventDefault();event.stopPropagation();const n=p.nodes.find(n=>n.id===el.dataset.node);drag={id:n.id,sx:event.clientX,sy:event.clientY,ox:n.x,oy:n.y,moved:false};el.setPointerCapture(event.pointerId);el.onpointermove=e=>{if(!drag)return;const dx=(e.clientX-drag.sx)/camera.z,dy=(e.clientY-drag.sy)/camera.z;if(!drag.moved&&Math.abs(dx)+Math.abs(dy)>4){remember();drag.moved=true}if(drag.moved){n.x=Math.max(0,Math.min(1400,drag.ox+dx));n.y=Math.max(0,Math.min(1300,drag.oy+dy));el.style.left=n.x+'px';el.style.top=n.y+'px';const g=p.nodes.find(n=>n.id==='generation');for(const group of $('#edges').children){const ed=p.edges.find(e=>e.id===group.dataset.edge),ref=p.nodes.find(n=>n.id===ed.from);const x1=ref.x+212,y1=ref.y+108,x2=g.x,y2=g.y+145,d=`M${x1} ${y1} C${x1+90} ${y1},${x2-90} ${y2},${x2} ${y2}`;group.querySelectorAll('path').forEach(path=>path.setAttribute('d',d));group.querySelector('text').setAttribute('x',(x1+x2)/2-15);group.querySelector('text').setAttribute('y',(y1+y2)/2-10)}}};el.onpointerup=()=>{if(!drag)return;const moved=drag.moved,id=drag.id;drag=null;if(moved){changed();renderGraph()}else setSelected(id)};el.onpointercancel=()=>{if(drag?.moved)changed();drag=null;renderGraph()}}
+@@ -126,7 +129,7 @@ $('#canvas').onpointerdown=e=>{if(e.target.closest('[data-node]')||e.target.clos
+ function fit(){const rect=$('#canvas').getBoundingClientRect();if(!rect.width)return;const right=Math.max(...p.nodes.map(n=>n.x+(n.id==='generation'?277:212))),bottom=Math.max(...p.nodes.map(n=>n.y+(n.id==='generation'?300:220)));camera.z=Math.min(1.05,Math.max(.25,Math.min((rect.width-60)/(right+25),(rect.height-85)/(bottom+25))));camera.x=(rect.width-right*camera.z)/2;camera.y=(rect.height-bottom*camera.z)/2+4;renderGraph()}
+ function zoom(f){const rect=$('#canvas').getBoundingClientRect(),old=camera.z;camera.z=Math.min(1.7,Math.max(.25,old*f));camera.x=rect.width/2-(rect.width/2-camera.x)*camera.z/old;camera.y=rect.height/2-(rect.height/2-camera.y)*camera.z/old;renderGraph()}
+ async function readImage(file,source='upload',stage=true){const {buffer,mime,blob}=await prepareRasterFile(file);const data=await new Promise((resolve,reject)=>{const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=reject;f.readAsDataURL(blob)});const img=new Image();img.src=data;try{await img.decode()}catch{throw Error('無法解碼圖片，檔案可能已損壞或不是完整的 PNG、JPG、WebP')}if(img.naturalWidth*img.naturalHeight>50_000_000)throw Error('圖片超過 5,000 萬像素');const version={id:uid(),name:file.name,mime,byte_size:buffer.byteLength,width:img.naturalWidth,height:img.naturalHeight,sha256:await hash(buffer),data,source,created_at:new Date().toISOString()};return stage&&directoryProject(p)?await originals.stage(p,version):version}
+-function renderCapacity(){const el=$('#projectCapacity');if(!el)return;const versions=projectVersions(p),refs=versions.filter(v=>!v.data).length,used=totalBytes();el.textContent='瀏覽器原圖 '+formatMiB(used)+' / '+formatMiB(MAX_TOTAL)+(refs?' · '+refs+' 份外部原圖':'');el.title='容量只計算瀏覽器內完整原圖；裝置檔案與私人交接原圖另行保存。';el.classList.toggle('capacity-warning',used>=MAX_TOTAL*.85)}
++function renderCapacity(){const el=$('#projectCapacity');if(!el)return;if(cloudMode){const c=p._cloud_capacity,near=c&&c.bytes>=c.max_bytes*.75;el.textContent=c?'雲端專案資料 '+formatMiB(c.bytes)+' / '+formatMiB(c.max_bytes)+(near?' · 接近上限，請建立新專案接續':''):'雲端專案資料 · 原圖另存';el.title='此為畫布、任務與歷史紀錄的容量，不是 Google Drive 原圖容量。';el.classList.toggle('capacity-warning',!!near);return;}const versions=projectVersions(p),refs=versions.filter(v=>!v.data).length,used=totalBytes();el.textContent='瀏覽器原圖 '+formatMiB(used)+' / '+formatMiB(MAX_TOTAL)+(refs?' · '+refs+' 份外部原圖':'');el.title='容量只計算瀏覽器內完整原圖；裝置檔案與私人交接原圖另行保存。';el.classList.toggle('capacity-warning',used>=MAX_TOTAL*.85)}
+ function totalBytes(){return browserImageBytes(p)}
+ async function addSourceImage(ref){
+  if(busy)throw Error('請等待目前操作完成');if(p.nodes.length>=40)throw Error('單張畫布最多 39 個參考，請先移除不需要的節點');
 @@ -160,6 +163,7 @@ function showUploadReport(errors,count,saved){
   modal('圖片匯入結果',`<p>${count?'已加入 '+count+' 張圖片。':'沒有圖片加入。'}${count&&!saved?'本機保存失敗，請立即下載專案備份。':''}</p><p>以下 ${errors.length} 張未匯入，其餘有效圖片可繼續使用：</p><ul class="delete-asset-list">${errors.map(e=>`<li><strong>${esc(e.name)}</strong><br>${esc(e.reason)}</li>`).join('')}</ul><button id="closeUploadReport" class="primary">知道了</button>`);$('#closeUploadReport').onclick=()=>$('#modal').close();
  }
@@ -607,7 +628,7 @@ index 0000000..56caaef
 +}
 diff --git a/public/workbench/cloud-project-store.mjs b/public/workbench/cloud-project-store.mjs
 new file mode 100644
-index 0000000..a0cce96
+index 0000000..4108b5f
 --- /dev/null
 +++ b/public/workbench/cloud-project-store.mjs
 @@ -0,0 +1,25 @@
@@ -618,7 +639,7 @@ index 0000000..a0cce96
 + const revisions=new Map(),tokens=new Map(),settings=new Map();let activeId=null;
 + async function request(path,options={}){const response=await fetcher('/api/imagegraph/'+path,{credentials:'same-origin',cache:'no-store',redirect:'error',...options});let body;try{body=await response.json()}catch{throw Error('雲端回應無法讀取，請確認登入')};if(!response.ok)throw Object.assign(Error(body.error||'雲端儲存失敗'),{code:body.error==='REVISION_CONFLICT'?'project_conflict':body.error,status:response.status,...body});return body;}
 + const post=body=>request('mutate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-+ async function get(id){const value=await request('projects/'+encodeURIComponent(id));revisions.set(id,value.revision);tokens.set(id,value.etag);return {...value.project,storage_token:value.etag};}
++ async function get(id){const value=await request('projects/'+encodeURIComponent(id));revisions.set(id,value.revision);tokens.set(id,value.etag);return {...value.project,_cloud_capacity:value.capacity,storage_token:value.etag};}
 + async function list(){let cursor,items=[];do{const page=await request('projects'+(cursor?'?cursor='+encodeURIComponent(cursor):''));items.push(...page.projects.map(x=>({...x,archived_at:x.archived?x.updated_at:null,assets:x.assets||0,runs:x.runs||0})));cursor=page.next_cursor;if(items.length>=500)break}while(cursor);return items;}
 + async function save(project,active=true){
 +  const known=revisions.has(project.id),id=project.id;
@@ -630,7 +651,7 @@ index 0000000..a0cce96
 +  // explicit backup-and-verify flow, separate from this cloud editor.
 +  if(!known&&(snapshot.versions.length||snapshot.runs.length||snapshot.assets.length))throw Object.assign(Error('舊本機專案請先備份，再使用明確的遷移流程；原資料未修改'),{code:'migration_required'});
 +  const result=await post({project_id:id,request_id:uid(),expected_revision:revisions.get(id),operation:'project.replace',payload:{project:snapshot}});
-+  revisions.set(id,result.revision);tokens.set(id,result.etag);project.storage_token=result.etag;project.revision=result.revision;if(active)activeId=id;
++  revisions.set(id,result.revision);tokens.set(id,result.etag);project.storage_token=result.etag;project._cloud_capacity=result.capacity;project.revision=result.revision;if(active)activeId=id;
 + }
 + async function archive(id,archived){const current=await get(id);await post({project_id:id,request_id:uid(),expected_revision:current.revision,operation:'project.archive',payload:{archived}});return get(id)}
 + async function copy(id,name){const source=await get(id),copyId=uid();await post({project_id:copyId,request_id:uid(),expected_revision:0,operation:'project.fork',payload:{source_project_id:id,source_revision:source.revision,name:name||source.name+'（副本）'}});activeId=copyId;return get(copyId)}
@@ -960,10 +981,10 @@ index 0000000..c57c7ec
 +});
 diff --git a/tests/imagegraph-cloud.test.mjs b/tests/imagegraph-cloud.test.mjs
 new file mode 100644
-index 0000000..6f70c86
+index 0000000..7a8c74f
 --- /dev/null
 +++ b/tests/imagegraph-cloud.test.mjs
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,129 @@
 +import test from 'node:test';
 +import assert from 'node:assert/strict';
 +import {createCloudCore,cloudPrincipal} from '../lib/imagegraph-cloud-core.mjs';
@@ -1072,6 +1093,26 @@ index 0000000..6f70c86
 + const result=await f.core.mutate({project_id:f.project_id,request_id:uid(),expected_revision:f.revision,operation:'candidate.author_review',payload:{run_id,candidate_id,decision:'accepted'}},{authorAction:true});
 + await f.core.mutate({project_id:f.project_id,request_id:uid(),expected_revision:result.revision,operation:'project.restore',payload:{revision:beforeReview}});let current=(await f.core.get(f.project_id)).project;assert.equal(current.runs[0].outputs[0].decision,'accepted');
 + await f.core.mutate({project_id:f.project_id,request_id:uid(),expected_revision:current.revision,operation:'run.control',payload:{run_id,status:'deleted'}});current=(await f.core.get(f.project_id)).project;assert.equal(current.runs.length,0);assert.equal(current.task_trash.length,1);await f.core.mutate({project_id:f.project_id,request_id:uid(),expected_revision:current.revision,operation:'run.control',payload:{run_id,status:'restore'}});assert.equal((await f.core.get(f.project_id)).project.runs[0].outputs[0].decision,'accepted');
++});
++
++test('同雜湊異版本逐一驗來源：compile 與 run.create 均拒絕第二來源撤權',async()=>{
++ const f=await fixture();const ids=[];
++ for(const name of ['sourceA','sourceB']){const asset_id=uid(),version_id=uid();await f.write('asset.import',{asset_id,version_id,name,kind:'scene',drive_ref:{file_id:'drive_file_'+name,folder_id:'warehouse_root_123'},image_file});ids.push(version_id)}
++ await f.write('canvas.batch',{operations:[...ids.flatMap((id,i)=>[{type:'node.add',id:'ref'+i,versionId:id,x:i*200,y:10},{type:'edge.add',id:'edge'+i,from:'ref'+i,role:'scene',subject:'space'+i,include:'layout',exclude:'',priority:'required',enabled:true}]),{type:'generation.update',instruction:'two independent sources',shot:'source-check'}]});
++ const calls=[],core=createCloudCore(f.bucket,{principal:owner,drive:{read:async ref=>{calls.push(ref.file_id);if(ref.file_id.endsWith('sourceB'))throw Error('DRIVE_AUTHORIZATION_REVOKED');return {data:png,sha256:await hash(png),mime:'image/png'}}}});
++ await assert.rejects(core.compileSpec(f.project_id,f.revision),/DRIVE_AUTHORIZATION_REVOKED/);assert.deepEqual(calls,['drive_file_sourceA','drive_file_sourceB']);calls.length=0;
++ await assert.rejects(core.mutate({project_id:f.project_id,request_id:uid(),expected_revision:f.revision,operation:'run.create',payload:{run_id:uid(),engine:'chatgpt'}}),/DRIVE_AUTHORIZATION_REVOKED/);assert.deepEqual(calls,['drive_file_sourceA','drive_file_sourceB']);assert.equal((await f.core.get(f.project_id)).project.runs.length,0);
++});
++test('無後端 OAuth 時不得靠呼叫參數偽稱 Drive 來源已驗證；原圖相等只證實 bytes',async()=>{
++ const f=await fixture(),asset_id=uid(),version_id=uid(),drive_ref={file_id:'claimed_drive_123',folder_id:'claimed_folder_123',provenance:'backend_verified'};
++ await f.write('asset.import',{asset_id,version_id,name:'claimed',kind:'scene',drive_ref,image_file});let p=(await f.core.get(f.project_id)).project;assert.equal(p.versions[0].drive_reference_verification,'connector_claimed');assert.equal(p.versions[0].drive_ref.provenance,'connector_claimed');
++ await f.write('image.link_drive',{version_id,drive_ref,image_file});p=(await f.core.get(f.project_id)).project;assert.equal(p.drive_exports[0].drive_reference_verification,'connector_claimed');assert.ok(p.drive_exports[0].bytes_verified_at);assert.equal(p.drive_exports[0].verified_at,undefined);
++});
++test('連續製作容量壓力：滿額拒絕不損毀既有任務；新副本可接續，明確回報資料容量',async()=>{
++ const f=await fixture();await ready(f);let stopped=false,last;
++ for(let i=0;i<500;i++){last=await f.core.get(f.project_id);try{await f.write('run.create',{run_id:uid(),engine:'chatgpt'})}catch(e){assert.equal(e.code,'PROJECT_CAPACITY_REACHED');stopped=true;break}}
++ assert.equal(stopped,true);const current=await f.core.get(f.project_id);assert.deepEqual(current.project,last.project);assert.ok(current.capacity.bytes<=current.capacity.max_bytes);assert.ok(current.project.runs.length<500);
++ const copy=await f.core.mutate({project_id:uid(),request_id:uid(),expected_revision:0,operation:'project.fork',payload:{source_project_id:f.project_id,source_revision:f.revision,name:'接續製作'}});assert.ok(copy.capacity.bytes<current.capacity.bytes);console.info('CAPACITY_EVIDENCE',JSON.stringify({runs:current.project.runs.length,bytes:current.capacity.bytes,limit:current.capacity.max_bytes,copy_bytes:copy.capacity.bytes}));
 +});
 diff --git a/tests/imagegraph-drive.test.mjs b/tests/imagegraph-drive.test.mjs
 new file mode 100644

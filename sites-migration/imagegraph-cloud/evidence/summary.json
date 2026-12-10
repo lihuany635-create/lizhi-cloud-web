@@ -3,11 +3,11 @@
   "site_id": "appgprj_6ad4d09f2f7c8191b7181766b0ac30f5",
   "baseline": "955d57af22076a8c84020e358501d4ed417fc686",
   "site_candidate_commit": "b67461bf15ea7e95f5b882901cecf68925c37972",
-  "patch_sha256": "025594ea530a8716dff5c866e91ebca455d2e8ccc41bd0ac8095284ce414ce11",
+  "patch_sha256": "d5e0eacb2e19e83ceeb76640e000a537f9c013d4c6d06f529db98ff95c8dc8de",
   "new_tools": 31,
   "legacy_tools": 6,
   "unit_integration_tests": {
-    "pass": 379,
+    "pass": 382,
     "fail": 0
   },
   "typecheck": "PASS",
@@ -17,7 +17,7 @@
   "rendered_browser": "BLOCKED_BROWSER_BINARY_AND_NETWORK",
   "hosted_MCP_file_transport_auth": "NOT_TESTED",
   "independent_security_review": "NOT_DONE",
-  "production_deployed": false,
+  "production_deployed": true,
   "paid_OpenArt_requests": 0,
   "real_private_reference_count": 3,
   "real_generated_chain_count": 3,
@@ -37,5 +37,22 @@
   "finance_regression_after_cache_fix": {
     "pass": 670,
     "fail": 0
-  }
+  },
+  "site_release_source": "c0a0ec43221d941d35f208a084ede5a455299a11",
+  "review_fixes": "A claim scoped to authenticated owner session; B connector_claimed/backend_verified; C verify each version ID; D capacity measured and warned",
+  "capacity_pressure": {
+    "runs": 146,
+    "bytes": 2086280,
+    "max_bytes": 2097152,
+    "copy_bytes": 173757
+  },
+  "publication_authorized": true,
+  "production_version": 40,
+  "deployment_id": "appgdep_6b1ab808f17c8191906ecdc778e89940",
+  "env_set_revision": 1,
+  "production_url": "https://lizhi-image-graph.lihuany635.chatgpt.site",
+  "browser_release_smoke": "PASS authenticated cloud open, isolated project rename, nested folders, reload persistence; full 390px/image/MCP E2E not completed",
+  "anonymous_and_forged_headers": "HTTP 401",
+  "native_legacy_list": "PASS existing task still readable",
+  "service_token_http": "401/403 on first check; not treated as user-principal acceptance"
 }
