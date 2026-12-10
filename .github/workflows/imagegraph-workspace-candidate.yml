@@ -1,0 +1,19 @@
+name: ImageGraph workspace candidate
+on:
+  pull_request:
+    paths:
+      - 'sites-migration/imagegraph-cloud/workspace-*.mjs'
+      - '.github/workflows/imagegraph-workspace-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and standalone regression
+        run: |
+          node --check sites-migration/imagegraph-cloud/workspace-index-candidate.mjs
+          node --check sites-migration/imagegraph-cloud/workspace-store-candidate.mjs
+          node --test sites-migration/imagegraph-cloud/workspace-store-candidate.test.mjs
