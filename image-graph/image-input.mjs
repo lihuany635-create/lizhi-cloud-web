@@ -1,4 +1,4 @@
-import {PROJECT_IMAGE_BYTES,capacityError} from './limits.mjs';
+import {PROJECT_IMAGE_BYTES,capacityError} from './limits.mjs?v=36';
 const PNG=[137,80,78,71,13,10,26,10];
 export const IMAGE_ACCEPT='.png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp';
 export function rasterMime(bytes){

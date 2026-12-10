@@ -1,7 +1,7 @@
-import {hash,stable} from './core.mjs';
-import {projectVersions} from './project-store.mjs?v=28';
-import {validateTaskCollections,allProjectRuns} from './task-actions.mjs';
-import {validateAssetFolders} from './asset-folders.mjs';
+import {hash,stable} from './core.mjs?v=36';
+import {projectVersions} from './project-store.mjs?v=36';
+import {validateTaskCollections,allProjectRuns} from './task-actions.mjs?v=36';
+import {validateAssetFolders} from './asset-folders.mjs?v=cloud1';
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export async function importExistingProject(store,input){
  const p=structuredClone(input);delete p.storage_token;

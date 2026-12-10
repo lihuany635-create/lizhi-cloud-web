@@ -1,4 +1,4 @@
-import {hash} from './core.mjs';
+import {hash} from './core.mjs?v=36';
 export const DRIVE_SCOPE='https://www.googleapis.com/auth/drive.file';
 export const DRIVE_LIMIT=10*1024*1024;
 const BASE='https://www.googleapis.com/drive/v3/';

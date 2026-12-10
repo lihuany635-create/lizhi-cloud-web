@@ -1,4 +1,4 @@
-import {bridgeTarget,LIBRARY_ORIGIN} from './bridge-protocol.mjs?v=28';
+import {bridgeTarget,LIBRARY_ORIGIN} from './bridge-protocol.mjs?v=36';
 export const LIBRARY_WORKBENCH=LIBRARY_ORIGIN+'/lizhi-cloud-web/?open=imagegraph';
 export const BRIDGE_CONSENT_KEY='yinggou.bridge-consent.v1';
 export function bridgeAccountURL(value){

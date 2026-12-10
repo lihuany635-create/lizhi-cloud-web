@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-10",
+  "site_id": "appgprj_6ad4d09f2f7c8191b7181766b0ac30f5",
+  "baseline": "955d57af22076a8c84020e358501d4ed417fc686",
+  "site_candidate_commit": "b67461bf15ea7e95f5b882901cecf68925c37972",
+  "patch_sha256": "025594ea530a8716dff5c866e91ebca455d2e8ccc41bd0ac8095284ce414ce11",
+  "new_tools": 31,
+  "legacy_tools": 6,
+  "unit_integration_tests": {
+    "pass": 379,
+    "fail": 0
+  },
+  "typecheck": "PASS",
+  "site_build": "PASS",
+  "real_local_R2_restart_CAS": "PASS",
+  "simulated_DOM_app": "PASS",
+  "rendered_browser": "BLOCKED_BROWSER_BINARY_AND_NETWORK",
+  "hosted_MCP_file_transport_auth": "NOT_TESTED",
+  "independent_security_review": "NOT_DONE",
+  "production_deployed": false,
+  "paid_OpenArt_requests": 0,
+  "real_private_reference_count": 3,
+  "real_generated_chain_count": 3,
+  "Drive_original_readback_hash_matches": 3,
+  "notes": "Private image bytes, Drive file IDs and project snapshots are excluded from this public evidence.",
+  "portal_tests": {
+    "pass": 4,
+    "fail": 0,
+    "fixture_note": "Existing integration VM required renderPhoneAgent stub; no product behavior changed."
+  }
+}

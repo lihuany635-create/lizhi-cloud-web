@@ -1,5 +1,5 @@
-import {assetFolders,assetFolderId,folderPath,validateAssetFolders} from './asset-folders.mjs';
-import {dataBytes,hash,stable} from './core.mjs';
+import {assetFolders,assetFolderId,folderPath,validateAssetFolders} from './asset-folders.mjs?v=cloud1';
+import {dataBytes,hash,stable} from './core.mjs?v=36';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const EXT={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};

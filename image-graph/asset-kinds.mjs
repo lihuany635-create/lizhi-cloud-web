@@ -1,4 +1,4 @@
-import {folderPath} from './asset-folders.mjs';
+import {folderPath} from './asset-folders.mjs?v=cloud1';
 
 // Explicit labels only; this is not visual recognition.
 export function inferredAssetKind(project,name,folderId=null){

@@ -1,8 +1,8 @@
-import {dataBytes,hash,stable,uid} from './core.mjs';
-import {projectVersions,importedProject} from './project-store.mjs?v=28';
-import {validateAssetFolders} from './asset-folders.mjs';
-import {allProjectRuns,validateTaskCollections} from './task-actions.mjs';
-import {readReturnedImage} from './returned-images.mjs?v=28';
+import {dataBytes,hash,stable,uid} from './core.mjs?v=36';
+import {projectVersions,importedProject} from './project-store.mjs?v=36';
+import {validateAssetFolders} from './asset-folders.mjs?v=cloud1';
+import {allProjectRuns,validateTaskCollections} from './task-actions.mjs?v=36';
+import {readReturnedImage} from './returned-images.mjs?v=36';
 
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const EXT={'image/png':'png','image/jpeg':'jpg','image/webp':'webp'};
@@ -78,6 +78,7 @@ export function createOriginalStore({getStore,makeThumbnail,sourceFolders=null,r
  }
  async function read(project,v,root=null){
   originalPath(v);
+  if(v.cloud_ref){const response=await fetch('/api/imagegraph/projects/'+encodeURIComponent(v.cloud_ref.project_id)+'/images/'+encodeURIComponent(v.cloud_ref.version_id),{credentials:'same-origin',cache:'no-store',redirect:'error'});if(!response.ok)throw fail('雲端原圖無法讀取','cloud_image');return verified(await response.arrayBuffer(),v);}
   if(v.fs_ref){try{if(!sourceFolders)throw fail('請連接來源圖片所在的資料夾','source_permission');const file=await sourceFolders.file(v.fs_ref);return await verified(await file.arrayBuffer(),v)}catch(e){if(!v.returned_ref||!['source_permission','source_missing','source_timeout'].includes(e.code)&&!['NotAllowedError','NotFoundError','SecurityError'].includes(e.name))throw e;return verified(await readReturned(v),v)}}
   if(v.data)return verified(dataBytes(v.data),v);
   if(v.retained_ref)return verified(await readReturned(v),v);

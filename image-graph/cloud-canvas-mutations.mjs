@@ -21,6 +21,7 @@ export function applyCanvasBatch(project,input){
   if(!op||typeof op.type!=="string")fail("INVALID_OPERATION");
   switch(op.type){
    case "node.add":keys(op,["type","id","versionId","x","y"]);if(!id(op.id)||op.id==="generation"||node(op.id)||!version(op.versionId)||!coord(op.x)||!coord(op.y)||p.nodes.length>=40)fail("INVALID_NODE");p.nodes.push({id:op.id,versionId:op.versionId,x:op.x,y:op.y});break;
+   case "node.clone":{keys(op,["type","id","source_id","x","y"]);const source=node(op.source_id);if(!source||source.id==="generation"||!id(op.id)||op.id==="generation"||node(op.id)||!coord(op.x)||!coord(op.y)||p.nodes.length>=40)fail("INVALID_NODE");p.nodes.push({...source,id:op.id,x:op.x,y:op.y});break;}
    case "node.move":keys(op,["type","id","x","y"]);if(!node(op.id)||!coord(op.x)||!coord(op.y))fail("INVALID_NODE");Object.assign(node(op.id),{x:op.x,y:op.y});break;
    case "node.set_version":keys(op,["type","id","versionId"]);if(op.id==="generation"||!node(op.id)||!version(op.versionId))fail("INVALID_NODE");node(op.id).versionId=op.versionId;break;
    case "node.remove":keys(op,["type","id"]);if(op.id==="generation"||!node(op.id))fail("INVALID_NODE");p.nodes=p.nodes.filter(n=>n.id!==op.id);p.edges=p.edges.filter(e=>e.from!==op.id&&e.to!==op.id);break;

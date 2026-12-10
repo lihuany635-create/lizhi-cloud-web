@@ -1,5 +1,5 @@
-import {hash} from './core.mjs';
-import {handoffRequest} from './handoff.mjs?v=28';
+import {hash} from './core.mjs?v=36';
+import {handoffRequest} from './handoff.mjs?v=36';
 
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 export function returnedReference(ref){

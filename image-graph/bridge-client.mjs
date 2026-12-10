@@ -1,4 +1,4 @@
-import {BRIDGE_CHANNEL} from './bridge-protocol.mjs?v=28';
+import {BRIDGE_CHANNEL} from './bridge-protocol.mjs?v=36';
 export function createBridgeClient({backendOrigin,scope=window,timeoutMs=60000}){
  if(!/^https:\/\/[a-z0-9.-]+\.chatgpt\.site$/.test(backendOrigin))throw Error('私人交接來源無效');
  let popup=null,nonce=null,ready=false,approved=false,phase='idle',watch=null,lastReady=0;const pending=new Map(),listeners=new Set();
@@ -50,7 +50,7 @@ export function createBridgeClient({backendOrigin,scope=window,timeoutMs=60000})
   });
  }
  async function fetcher(path,options={}){
-  const h=new Headers(options.headers),result=await request('api',{path,method:options.method||'GET',body:options.body,contentType:h.get('Content-Type')||undefined},options.signal,Math.max(timeoutMs,(options.timeoutMs||0)+15000));
+  const h=new Headers(options.headers),result=await request('api',{path,method:options.method||'GET',body:options.body,contentType:h.get('Content-Type')||undefined},options.signal,options.timeoutMs===undefined?timeoutMs:Math.max(timeoutMs,options.timeoutMs+15000));
   return new Response(result.body,{status:result.status,headers:result.headers});
  }
  scope.addEventListener('focus',check);scope.addEventListener('pageshow',check);
