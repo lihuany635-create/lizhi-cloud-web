@@ -1,7 +1,7 @@
-import {integrationConfig} from './runtime-config.mjs?v=28';
-import {integrated,privateBridge} from './api-transport.mjs?v=28';
-import {importExistingProject} from './integration-projects.mjs?v=28';
-import {projectVersions} from './project-store.mjs?v=28';
+import {integrationConfig} from './runtime-config.mjs?v=36';
+import {integrated,privateBridge} from './api-transport.mjs?v=36';
+import {importExistingProject} from './integration-projects.mjs?v=36';
+import {projectVersions} from './project-store.mjs?v=36';
 export function createIntegrationUI({getStore,getProject,isBusy,openProject,bindRoot,oldOriginals,modal,toast,esc,doc=document}){
  if(!integrated())return;
  const $=s=>doc.querySelector(s),bridge=privateBridge();

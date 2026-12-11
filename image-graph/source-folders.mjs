@@ -1,6 +1,6 @@
-import {uid,hash} from './core.mjs';
-import {rasterMime} from './image-input.mjs';
-import {sourceRead} from './source-read.mjs?v=28';
+import {uid,hash} from './core.mjs?v=36';
+import {rasterMime} from './image-input.mjs?v=36';
+import {sourceRead} from './source-read.mjs?v=36';
 
 const UUID=/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 const validPart=name=>typeof name==='string'&&name.length>0&&name.length<=255&&!['.','..'].includes(name)&&!/[\/\\\u0000]/.test(name);

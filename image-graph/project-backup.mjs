@@ -1,9 +1,9 @@
-import {projectVersions} from './project-store.mjs';
-import {dataBytes,hash} from './core.mjs';
-import {sourceReference} from './source-folders.mjs';
-import {returnedReference} from './returned-images.mjs';
-import {originalLocation} from './original-store.mjs';
-import {PROJECT_IMAGE_BYTES} from './limits.mjs';
+import {projectVersions} from './project-store.mjs?v=36';
+import {dataBytes,hash} from './core.mjs?v=36';
+import {sourceReference} from './source-folders.mjs?v=36';
+import {returnedReference} from './returned-images.mjs?v=36';
+import {originalLocation} from './original-store.mjs?v=cloud1';
+import {PROJECT_IMAGE_BYTES} from './limits.mjs?v=36';
 export function validateExternalVersion(v){
  if(!v||!Number.isSafeInteger(v.byte_size)||v.byte_size<1||v.byte_size>10*1024*1024||!['image/png','image/jpeg','image/webp'].includes(v.mime)||!/^[a-f0-9]{64}$/.test(v.sha256))throw Error('外部原圖索引損壞');
  if(v.retained_ref)returnedReference(v.retained_ref);

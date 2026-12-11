@@ -64,5 +64,5 @@ export function removeAssetFolder(p,id){
  p.asset_folders=assetFolders(p).filter(f=>!removed.has(f.id));return count;
 }
 export function filterFolderAssets(p,folder='all',kind='all',query=''){
- const q=query.trim().toLocaleLowerCase();return p.assets.filter(a=>(folder==='all'||assetFolderId(a)===(folder==='unfiled'?null:folder))&&(kind==='all'||a.kind===kind)&&a.name.toLocaleLowerCase().includes(q));
+ const q=query.trim().toLocaleLowerCase();return p.assets.filter(a=>!a.archived_at&&(folder==='all'||assetFolderId(a)===(folder==='unfiled'?null:folder))&&(kind==='all'||a.kind===kind)&&a.name.toLocaleLowerCase().includes(q));
 }

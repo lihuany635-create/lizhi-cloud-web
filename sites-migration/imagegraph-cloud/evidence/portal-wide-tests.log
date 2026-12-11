@@ -1,0 +1,22 @@
+✔ QA-07 Google 登入保留允許的工作台路由，拒絕任意轉址 (15.986511ms)
+✔ 完整前端清單均可用且雜湊一致，模組相對引用沒有遺漏 (93.785073ms)
+✔ 離線快取包含新模組，既有模組來源與新增 iframe 同源，不導向第三方原圖來源 (44.197477ms)
+✔ 選單切換保留同一映構 iframe，避免丟失畫布與裝置授權狀態 (5.875748ms)
+✔ PORTAL-REFRESH-01 all critical entry asset versions match Service Worker (3.20424ms)
+✔ PORTAL-REFRESH-02 new Goals assets are preloaded for owner portal (1.216424ms)
+✔ PORTAL-REFRESH-03 detected upgrades never force reload without click (0.80386ms)
+✔ PORTAL-REFRESH-04 workbench poll does not re-render unchanged content (0.238151ms)
+✔ usage route is allowlisted for first render and Google OAuth return (1.737432ms)
+✔ main panel mounts protected usage iframe without destroying existing workspace (2.436248ms)
+✔ style, assets and cache versions are aligned on desktop/mobile (0.856238ms)
+✔ dashboard does not contain a service key, request body logging, or a fake monthly total (1.410776ms)
+✔ failed /snapshot stays unavailable, not a fabricated zero (1.172356ms)
+✔ frontend retains auth and stale-response protection (1.107409ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 630.810243

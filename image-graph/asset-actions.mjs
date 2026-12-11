@@ -1,4 +1,4 @@
-import {allProjectRuns} from './task-actions.mjs';
+import {allProjectRuns} from './task-actions.mjs?v=36';
 // Return a deletion plan without changing the project or its historical runs.
 export function planAssetDeletion(project,selectedIds){
  const ids=new Set(selectedIds);

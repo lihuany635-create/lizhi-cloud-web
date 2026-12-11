@@ -1,12 +1,12 @@
-import {ownsHandoff} from './handoff.mjs?v=28';
-import {imagePreview} from './original-store.mjs?v=28';
-import {deletedTasks,taskStatusLabel} from './task-actions.mjs';
+import {ownsHandoff} from './handoff.mjs?v=36';
+import {imagePreview} from './original-store.mjs?v=cloud1';
+import {deletedTasks,taskStatusLabel} from './task-actions.mjs?v=36';
 
 export function taskListHTML(project,esc,outputInLibrary){
  return project.runs.map(run=>{
-  const cancelled=run.status==='cancelled',disabled=cancelled?'disabled':'',h=ownsHandoff(project,run)?run.handoff:null,sent=h?.status==='received';
-  const handoff=h?`${sent?'已交接':'交接未完成'} · ${h.acknowledged_at?'助手已讀':'尚待助手讀取'}${h.pending_controls?.length?' · 狀態待同步':''}`:'尚未傳送給助手';
-  const label=cancelled?'已取消':run.outputs.length?taskStatusLabel(run):sent?'等待助手回傳':'待傳送';
+  const cancelled=run.status==='cancelled',disabled=cancelled?'disabled':'',cloud=run.cloud_native,h=ownsHandoff(project,run)?run.handoff:null,sent=h?.status==='received';
+  const handoff=cloud?'固定雲端規格已保存；助手可透過 MCP 讀取':h?`${sent?'已交接':'交接未完成'} · ${h.acknowledged_at?'助手已讀':'尚待助手讀取'}${h.pending_controls?.length?' · 狀態待同步':''}`:'尚未傳送給助手';
+  const label=cancelled?'已取消':run.outputs.length?taskStatusLabel(run):cloud?'等待生成回傳':sent?'等待助手回傳':'待傳送';
   return `<article class="run-card ${cancelled?'task-cancelled':''}">
    <div class="run-top"><h3>${esc(run.spec.shot_id||run.spec.shot)} <small>${esc(run.spec.output.aspect_ratio)}</small></h3><span class="status-pill">${esc(label)}</span></div>
    <p class="run-meta">${esc(new Date(run.created_at).toLocaleString('zh-TW'))} · ${run.spec.references.length} 張參考</p>
@@ -14,7 +14,7 @@ export function taskListHTML(project,esc,outputInLibrary){
    ${h?.error||h?.control_error?`<p class="task-error" role="status">${esc(h.control_error||h.error)}</p>`:''}
    ${cancelled?'<p class="task-cancelled-note">此任務已取消，恢復後可繼續製作與驗收。</p>':''}
    <div class="run-actions">
-    ${!sent&&!cancelled?`<button data-send-task="${run.id}" class="primary">${h?'重試傳送':'傳送給助手'}</button>`:''}
+    ${!cloud&&!sent&&!cancelled?`<button data-send-task="${run.id}" class="primary">${h?'重試傳送':'傳送給助手'}</button>`:''}
     ${cancelled?`<button data-task-resume="${run.id}" class="primary">恢復任務</button>`:`<button data-import="${run.id}">手動匯入候選</button>`}
     <button data-details="${run.id}">查看任務規格</button>${h?.error||h?.control_error?`<button data-connect-source="${run.id}">連接圖片資料夾</button>`:''}
     <details class="action-details"><summary>更多操作</summary><div class="inline-actions">
@@ -24,7 +24,7 @@ export function taskListHTML(project,esc,outputInLibrary){
      <button data-task-delete="${run.id}" class="danger">刪除任務</button>
     </div></details>
    </div>
-   ${run.outputs.length?`<div class="outputs">${run.outputs.map(output=>`<div class="output-card">
+   ${run.outputs.length?`<div class="outputs">${run.outputs.filter(output=>!output.archived_at).map(output=>`<div class="output-card">
     <img src="${esc(imagePreview(output.version))}" alt="${esc(output.version.name)}">
     <p>${esc(output.version.name)}<br>${output.provenance==='assistant_generated'?'助手回傳':'人工匯入'} · ${output.decision==='accepted'?'✓ 已核定':output.decision==='rejected'?'已退回':'待驗收'}</p>
     ${output.version.returned_ref?`<p class="run-meta">${output.version.fs_ref?'原圖已存入裝置：'+esc([output.version.fs_ref.root_name,...output.version.fs_ref.path].join(' / ')):'已收到回傳，可直接查看與驗收；尚未存入裝置資料夾。'}</p><button data-save-returned="${output.id}" ${disabled}>${output.version.fs_ref?'另存到其他資料夾':'存入裝置資料夾'}</button>`:''}

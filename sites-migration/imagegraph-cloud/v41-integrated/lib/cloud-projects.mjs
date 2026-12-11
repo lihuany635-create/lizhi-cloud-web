@@ -1,0 +1,25 @@
+import {PROJECT_IMAGE_BYTES,capacityError} from '../public/workbench/limits.mjs';
+import {validateAssetFolders} from '../public/workbench/asset-folders.mjs';
+import {hash,stable} from '../public/workbench/core.mjs';
+import {projectVersions,projectSummary} from '../public/workbench/project-store.mjs';
+export class ProjectError extends Error{constructor(message,status=400){super(message);this.status=status}}
+const check=(bad,message,status=400)=>{if(bad)throw new ProjectError(message,status)};
+const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const prefix='image-graph/v1/projects/',assetKey=sha=>'image-graph/v1/assets/'+sha;
+export function validProjectId(id){check(typeof id!=='string'||!UUID.test(id),'專案識別碼無效');return id}
+export async function validateProject(p){check(!p||p.schema_version!=='0.1','專案版本不支援');validProjectId(p.id);for(const k of ['name','shot','instruction','preserve','changes','ratio'])check(typeof p[k]!=='string','專案欄位無效');check(!p.name.trim()||p.name.length>200,'專案名稱須為 1～200 字');check(!Number.isInteger(p.revision)||p.revision<0,'專案修訂版無效');for(const k of ['assets','versions','nodes','edges','runs'])check(!Array.isArray(p[k])||p[k].length>1000,'專案資料過大或無效');for(const list of [p.assets,p.versions,p.edges,p.runs]){check(new Set(list.map(x=>x.id)).size!==list.length,'專案識別碼重複');for(const row of list)validProjectId(row.id)}const versions=projectVersions(p);for(const v of versions){validProjectId(v.id);check(typeof v.sha256!=='string'||!/^[a-f0-9]{64}$/.test(v.sha256),'圖片雜湊無效');check(!['image/png','image/jpeg','image/webp'].includes(v.mime)||typeof v.name!=='string','圖片類型無效');check(Object.hasOwn(v,'data'),'雲端專案應使用圖片索引');check(!Number.isInteger(v.byte_size)||v.byte_size<=0||v.byte_size>10*1024*1024,'單張圖片容量無效')}
+ try{validateAssetFolders(p)}catch(e){throw new ProjectError(e.message)}
+ const ids=new Set(p.versions.map(v=>v.id));for(const a of p.assets){check(!ids.has(a.currentVersionId)||typeof a.name!=='string','素材版本遺失')}
+ check(p.nodes.filter(n=>n.id==='generation').length!==1||new Set(p.nodes.map(n=>n.id)).size!==p.nodes.length,'畫布節點無效');for(const n of p.nodes){if(n.id!=='generation')validProjectId(n.id);check(!Number.isFinite(n.x)||!Number.isFinite(n.y)||n.x<0||n.x>1400||n.y<0||n.y>1300,'畫布位置無效');check(n.id!=='generation'&&!ids.has(n.versionId),'畫布圖片版本遺失')}
+ for(const e of p.edges)check(!p.nodes.some(n=>n.id===e.from)||e.from==='generation'||e.to!=='generation'||!['subject','include','exclude','role','priority'].every(k=>typeof e[k]==='string'),'參考連線無效');
+ for(const r of p.runs){check(!r.spec||await hash(stable(r.spec))!==r.spec_hash||!Array.isArray(r.outputs),'歷史任務規格損壞');for(const ref of r.spec.references){const v=p.versions.find(v=>v.id===ref.asset_version_id);check(!v||v.sha256!==ref.sha256,'歷史圖片版本遺失')}for(const o of r.outputs){validProjectId(o.id);check(!['pending','accepted','rejected'].includes(o.decision)||!Array.isArray(o.reviews)||typeof o.issues!=='string','驗收資料無效')}}
+ return p;
+}
+export function createProjectService(bucket){
+ check(!bucket,'雲端儲存尚未就緒',503);
+ async function get(id){validProjectId(id);const object=await bucket.get(prefix+id+'.json');check(!object,'找不到此雲端專案',404);const saved=await object.json();return {...saved,etag:object.etag}}
+ async function list(cursor){const response=await bucket.list({prefix,limit:100,...(cursor?{cursor}:{})}),projects=[];for(const o of response.objects){const object=await bucket.get(o.key);if(!object)continue;const saved=await object.json();projects.push({...projectSummary(saved.project),cloud_saved_at:saved.saved_at,etag:object.etag})}projects.sort((a,b)=>b.cloud_saved_at.localeCompare(a.cloud_saved_at));return {projects,next_cursor:response.truncated?response.cursor:null}}
+ async function save(id,payload){validProjectId(id);check(payload?.project?.id!==id,'專案編號不一致');const p=await validateProject(payload.project);check(payload.base_etag!=null&&(typeof payload.base_etag!=='string'||payload.base_etag.length>128),'雲端版本無效');let total=0;const seen=new Set();for(const v of projectVersions(p)){if(seen.has(v.sha256))continue;seen.add(v.sha256);const object=await bucket.head(assetKey(v.sha256));check(!object,'有專案圖片尚未上傳',409);check(object.customMetadata?.sha256!==v.sha256||object.size!==v.byte_size||object.httpMetadata?.contentType!==v.mime,'專案圖片資料不符');total+=object.size}check(total>PROJECT_IMAGE_BYTES,capacityError(total),413);const saved={project:p,saved_at:new Date().toISOString(),byte_size:total};const object=await bucket.put(prefix+id+'.json',JSON.stringify(saved),{httpMetadata:{contentType:'application/json'},onlyIf:payload.base_etag?{etagMatches:payload.base_etag}:{etagDoesNotMatch:'*'}});check(!object,'雲端已有較新版本；本機內容仍保留，請從專案清單另存副本或重新載入雲端版。',409);return {id,etag:object.etag,saved_at:saved.saved_at,synced_revision:p.revision}}
+ async function image(id,sha){check(!/^[a-f0-9]{64}$/.test(sha),'圖片識別碼無效');const saved=await get(id),v=projectVersions(saved.project).find(v=>v.sha256===sha);check(!v,'這張圖片不屬於此專案',404);const object=await bucket.get(assetKey(sha));check(!object,'圖片遺失',404);return {version:v,object}}
+ return {get,list,save,image};
+}

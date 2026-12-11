@@ -1,7 +1,7 @@
-import {uid,hash,stable} from './core.mjs';
-import {allProjectRuns,assertTaskActive} from './task-actions.mjs';
-import {appendCloudCandidate,candidateReceived} from './cloud-candidates.mjs';
-import {apiFetch} from './api-transport.mjs?v=28';
+import {uid,hash,stable} from './core.mjs?v=36';
+import {allProjectRuns,assertTaskActive} from './task-actions.mjs?v=36';
+import {appendCloudCandidate,candidateReceived} from './cloud-candidates.mjs?v=36';
+import {apiFetch} from './api-transport.mjs?v=36';
 
 export const HANDOFF_LIMITS={imageBytes:10*1024*1024,totalBytes:24*1024*1024,references:8};
 export async function handoffRequest(path,options={}){
@@ -88,7 +88,18 @@ export async function sendHandoffTask({project,run,readOriginal,save,request=han
    images.set(ref.sha256,{data,mime:ref.mime});
   }
   let sent=0;
-  for(const [sha,image] of images){sent++;onProgress({phase:'upload',done:sent,total:images.size,bytes:image.data.length,size:mib(image.data.length),total_size:mib(total)});await request('images/'+sha,{method:'PUT',headers:{'Content-Type':image.mime},body:image.data,timeoutMs:uploadTimeout(image.data.length)})}
+  for(const [sha,image] of images){
+   sent++;const progress={done:sent,total:images.size,bytes:image.data.length,size:mib(image.data.length),total_size:mib(total)};
+   if(existing){
+    onProgress({phase:'check',...progress});let response;
+    try{response=await request('images/'+sha,{method:'HEAD',binary:true})}catch(e){if(![404,405,501].includes(e.status))throw e}
+    if(response){
+     if(response.headers.get('X-Image-SHA256')!==sha||response.headers.get('Content-Type')!==image.mime||response.headers.get('Content-Length')!==String(image.data.length))throw Error('已上傳原圖的校驗資訊不符，已停止傳送');
+     onProgress({phase:'reuse',...progress});continue;
+    }
+   }
+   onProgress({phase:'upload',...progress});await request('images/'+sha,{method:'PUT',headers:{'Content-Type':image.mime},body:image.data,timeoutMs:uploadTimeout(image.data.length)});
+  }
   onProgress({phase:'task',done:images.size,total:images.size});
   const result=await request('tasks',jsonOptions('POST',{run_id:h.task_id,spec_hash:run.spec_hash,spec:run.spec}));
   if(result.id!==h.task_id||result.spec_hash!==run.spec_hash||result.status!=='received')throw Error('任務交接回應與固定規格不符');

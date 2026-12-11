@@ -1,10 +1,11 @@
 // 設定選單的「目前狀態」：只讀取畫面上既有的狀態文字並同步顯示，不改任何專案、儲存或連線。
 const rules={
- handoff:{source:'#integrationStatus',fallback:'這個入口不使用任務交接',tone:text=>/已連接/.test(text)&&!/尚未/.test(text)?'ok':/等待|暫無|已關閉|重新/.test(text)?'warn':'idle'},
+ handoff:{source:'#integrationStatus',fallback:'原入口直接交接；請至帳號確認登入',tone:text=>/已連接/.test(text)&&!/尚未/.test(text)?'ok':/等待|暫無|已關閉|重新/.test(text)?'warn':'idle'},
  source:{source:'#sourceLocation',fallback:'尚未連接資料夾',tone:text=>!text||/尚未/.test(text)?'idle':'ok'},
  save:{source:'#saveStatus',fallback:'專案尚未開啟',tone:text=>/失敗/.test(text)?'bad':/已儲存|已保存/.test(text)?'ok':'idle'}
 };
 const label={handoff:t=>t.replace(/私人交接/g,'任務交接'),source:t=>t,save:t=>t};
+if(typeof location!=='undefined'&&new URL(location.href).searchParams.get('mode')==='cloud'){rules.handoff.fallback='雲端任務由助手直接讀取';rules.source.fallback='私人雲端素材';}
 const watched=new WeakSet();
 
 function paint(key){

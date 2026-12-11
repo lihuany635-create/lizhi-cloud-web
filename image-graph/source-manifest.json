@@ -1,6 +1,6 @@
 {
   "source": "映構圖片關係生成工作台",
-  "source_commit": "8a88676a0a3e9fb3a60b269f32a02a27c62dde35",
+  "source_commit": "c0a0ec43221d941d35f208a084ede5a455299a11",
   "backend": "https://lizhi-image-graph.lihuany635.chatgpt.site",
   "files": [
     {
@@ -9,39 +9,47 @@
     },
     {
       "name": "api-transport.mjs",
-      "sha256": "2aa7ff50a6ba6f58b5ca032f497a7c6a0b51bbe140638e8b6ab711b68820c36a"
+      "sha256": "87e89091435c0403dcc57e20ad76ce133ed4ef5760fbc4b4efb41df7194fde27"
     },
     {
       "name": "app.mjs",
-      "sha256": "fbbbf03f457fe14d6ba11a4e2cb9f5d58ad4ebc0d12a2002fd51efafed1ffd84"
+      "sha256": "4714c61f825858bdced77265aa238ad7722d30fc88876a90350dfeb42d41a02e"
     },
     {
       "name": "asset-actions.mjs",
-      "sha256": "d389217090de389ea9bfb936dc343dc4c819f03f406c295b6353e1cae70979e4"
+      "sha256": "404387dd5d3514e2b781ed2cf80db3781f7359e502fb380fa3f83676258723e6"
     },
     {
       "name": "asset-folders.mjs",
-      "sha256": "06db373f69a667f5e105d2a2432cca2d5ea295944bee95a7387261c7cb6cad4e"
+      "sha256": "48169692c0fe1e25f268e966a9cb7c504cb6c45bbd3ce2c0a9e0a2b4c709d537"
     },
     {
       "name": "asset-kinds.mjs",
-      "sha256": "e8cf83db815a60487685a9d6faae3e39f8b23f8c7695f75f47d8ee599966da14"
+      "sha256": "bd99205fd59c1c2ec482e97d331822ceed5e0ea2cea5236031798b1d89c5a96e"
     },
     {
       "name": "bridge-client.mjs",
-      "sha256": "151c58db06e7887f01a88b80d6871f0e618dbd1bf3f97b1189e34b6fbbd65cf2"
+      "sha256": "227665984f3b16e849e8bb4186010089f60552990ecc4a9c7ce13c87107aaa6a"
     },
     {
       "name": "bridge-navigation.mjs",
-      "sha256": "6e3ae0d28629749816542ede37ba0d0aea0e63f1ee656262cc7c7a56f0cdb357"
+      "sha256": "9f73846757a197f6e7566f78dc4b76997c5790e4659101400f3f1105d3551f09"
     },
     {
       "name": "bridge-protocol.mjs",
-      "sha256": "26a70a78f3152274f7c8a0983bc2cc2ee8d533b2f00f49272655025a83288aa4"
+      "sha256": "723df8190e67219e91bfc95ef7ecf4ce51c14c1a8234907911a2e21306166945"
     },
     {
       "name": "cloud-candidates.mjs",
       "sha256": "0927157a9ec0a2b178440b741b5b8a42e0195e70cf63f50cd9c9be5c045cd893"
+    },
+    {
+      "name": "cloud-canvas-mutations.mjs",
+      "sha256": "a670bda7a830db7bb66dafabb83dc3a00ec8c0f7219b69e824fd358e28acd845"
+    },
+    {
+      "name": "cloud-project-store.mjs",
+      "sha256": "7dedeb17dd762dad361653b31c6e29c1b8c2f96318461c70cf3bf88d017f7f00"
     },
     {
       "name": "cloud.mjs",
@@ -49,39 +57,39 @@
     },
     {
       "name": "core.mjs",
-      "sha256": "75a32ef17ea1288ba4fe1d5cd1bf27de5a6ef98c140da91874e67c34f736e413"
+      "sha256": "1273e1c54d0fe52c582aabaddb28884fa272ec59998b54709095a60d3f071cab"
     },
     {
       "name": "device-folder-ui.mjs",
-      "sha256": "163804bd3860149a5e692a9e00e3eb6a747749ec0c97d31df742d58fb2474b27"
+      "sha256": "7220d8ea1b407091b9e97c64604ad6de2d0d52d63b54b57b38794dbdce55bc3c"
     },
     {
       "name": "device-folder.mjs",
-      "sha256": "d8ad75ab9ff768cddd83c55f7ae1cc5dc51960d9d57cff46e0f697d6310a3bbf"
+      "sha256": "f1a210431a43fa3758c4521df7f1a70821936e68a84453d0a44ec0f4c3295c5f"
     },
     {
       "name": "google-drive.mjs",
-      "sha256": "f9afff954b16f5e5be69d763eccc1e15cda495ffda06ce7425d2a07f3f7d0cec"
+      "sha256": "84026d7769ab53c49cc84695d2e443b1a1ae2c982ba0ee7f012eb4107f162cca"
     },
     {
       "name": "handoff.mjs",
-      "sha256": "c5072d7353fa263c7aaa228d1ac42629443b416a537b43e76bb266287a28182f"
+      "sha256": "fa6adca690358aa3377f1d60e1983ab5fb00dbf832569c8e67ca379805cec209"
     },
     {
       "name": "image-input.mjs",
-      "sha256": "227ca348ce0c81468016a3c9be95e8cbd279006df8f5ff4bd623347e78f30f64"
+      "sha256": "e3588ab6a88282a3d9aad521a7b17071a47e3fab5b1eba85d81738954f55202f"
     },
     {
       "name": "index.html",
-      "sha256": "6e87f4b27d2798c2537829a3cc2e77028668b5fd4a30bf1dd8520503d3b44f6b"
+      "sha256": "0444e87d405d0f90c0725f490b64fcd7472f7d83b412436af68b8a9ce4ddd90d"
     },
     {
       "name": "integration-projects.mjs",
-      "sha256": "f7a5aa5d98a1117bce9a066e6d7b5fbfd59a5a2365c991e0db63005679b0db2c"
+      "sha256": "a6d6eee4a78ac7d006957b8e89b6ee533834ae91b9a05c4a665f2e301484295a"
     },
     {
       "name": "integration-ui.mjs",
-      "sha256": "235626d8e4e69b240344d45caa46b9abb953d1be1148a8274a473e0ea07be101"
+      "sha256": "42b508e9a4ec923f673b7cfa45e51df90282b7f1ad58a4d82e7f2efe1c353a15"
     },
     {
       "name": "limits.mjs",
@@ -89,23 +97,23 @@
     },
     {
       "name": "original-storage-ui.mjs",
-      "sha256": "2519d04413b4473c32ce6adc3ee8a9872b94bd7b0b301f82dc484ece7bb4596b"
+      "sha256": "5e49066316c2de63521b1666c7dd996c55595063474bd72d94266aca5570dcd4"
     },
     {
       "name": "original-store.mjs",
-      "sha256": "3b5789ffdd24b84b6bbe750b2c142b62c227844c81525e5388349008a51bd692"
+      "sha256": "ea282d5d15a1881c5e9923f382227f36efd1ead054e875305b9de1c3c9e17f39"
     },
     {
       "name": "project-backup.mjs",
-      "sha256": "46eb0917b2aab1ba69a1fd9c997f08e627d684d9fd63345b9d39f6a09e507e3d"
+      "sha256": "bd4b41aa0dd63f5ba9bcbdca8656ad67ab44b63c0f8dc243eb064d87cc72d085"
     },
     {
       "name": "project-store.mjs",
-      "sha256": "35c035ef97d50b261b3bd6af2db2c1ba320d6f2fb3303d9e6e806f2aeb614913"
+      "sha256": "97a602d9da7835c7481087dc778940be956a0eba5f3913e1450800f25d76583c"
     },
     {
       "name": "returned-images.mjs",
-      "sha256": "4f7f5eb0155ef9a98a13ff8ada5208981033fde5e0ab0588ebd9adf752f15b32"
+      "sha256": "a1b2030240101d58dee61b04ad676ee636ad883c70227d040e6b044367f27c3b"
     },
     {
       "name": "runtime-config.mjs",
@@ -113,15 +121,15 @@
     },
     {
       "name": "settings-status.mjs",
-      "sha256": "9cdd9ec0e8a8144d210caf352b890f99a987ca1b85a694860470aaff90b0d938"
+      "sha256": "858fba6e4546dfe07cbd5291a863123aea3e2115c70d3575f5e02258439ec593"
     },
     {
       "name": "source-folder-ui.mjs",
-      "sha256": "ba20feebeed055baf3b4e8f9035457dc8f4f181b3488c0a65e9ce2af67e07ad6"
+      "sha256": "1ac9952bb0c5f1f9e43eaca8809d137061005f76ca2448cd479f77725d0ba8c7"
     },
     {
       "name": "source-folders.mjs",
-      "sha256": "753e6b9384dc2cd785aca0c2525c3f22f323dcbbd2e7a9c959f431543edf9c68"
+      "sha256": "77ff146864aafbc3ffc5045dafd47afb4c1d7427cada66417854e7565a2c56c0"
     },
     {
       "name": "source-read.mjs",
@@ -133,7 +141,7 @@
     },
     {
       "name": "style.css",
-      "sha256": "6bf6e3b6d9a35f499fb9c6b9c7147b38dac7d60acc3d159f066b4077e576815e"
+      "sha256": "5444daa8b74710f0ee406e31d5f653ac992a549a1e5efc0dda0558c28168df06"
     },
     {
       "name": "task-actions.mjs",
@@ -141,7 +149,7 @@
     },
     {
       "name": "task-ui.mjs",
-      "sha256": "dc6a45578ad9bd3f53e8a9e43994473ac538524d3a45d107e2b6a984d5192bf2"
+      "sha256": "cd40a8eacf1078391d2c3bf7409a79becc56d747ee10e3f2374a2d9a0deaf3e4"
     },
     {
       "name": "workspace-ui.mjs",

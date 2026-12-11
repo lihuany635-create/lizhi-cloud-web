@@ -1,0 +1,25 @@
+import {hash,stable} from '../public/workbench/core.mjs';
+import {rasterMime} from '../public/workbench/image-input.mjs';
+import {ensure,storageError} from './imagegraph-segments.mjs';
+export function createOriginalBackup({warehouse,source,sink,ownerId,rootId,wait=async()=>{}}){
+ ensure(ownerId&&rootId&&warehouse&&source,'BACKUP_PORT_REQUIRED',400);
+ async function readVerified(file_id,expected){let row,last;for(let attempt=0;attempt<3;attempt++){try{row=await warehouse.read({file_id,owner_id:ownerId,root_id:rootId});break}catch(e){last=e;if(![404,429,502,503,504].includes(e.status))throw e;if(attempt<2)await wait(100*(attempt+1));}}ensure(row,'DRIVE_READ_UNRESOLVED',409,{cause:last?.status,retryable:true});ensure(row.owner_id===ownerId&&row.root_id===rootId&&row.private===true&&row.file_id===file_id,'DRIVE_SCOPE_UNVERIFIED',403);const data=new Uint8Array(row.data);let mime;try{mime=rasterMime(data)}catch{throw storageError('ORIGINAL_BACKUP_INTEGRITY')}ensure(data.length===expected.byte_size&&mime===expected.mime&&await hash(data)===expected.sha256,'ORIGINAL_BACKUP_INTEGRITY');return {...row,data};}
+ async function backup({project_id,expected_revision,request_id}){
+  const snapshot=await source.snapshot({project_id,expected_revision});ensure(snapshot.owner_id===ownerId&&snapshot.project.id===project_id&&snapshot.project.revision===expected_revision,'SNAPSHOT_UNVERIFIED');const p=snapshot.project,unique=new Map();
+  for(const v of p.versions){const existing=unique.get(v.sha256);if(existing){ensure(existing.mime===v.mime&&existing.byte_size===v.byte_size,'VERSION_HASH_CONFLICT');existing.version_ids.push(v.id)}else unique.set(v.sha256,{sha256:v.sha256,mime:v.mime,byte_size:v.byte_size,version_ids:[v.id]});}
+  const originals=[];for(const item of unique.values()){
+   for(const version_id of item.version_ids){const original=await source.readOriginal({project_id,version_id,expected_revision});ensure(await hash(original.data)===item.sha256&&original.data.length===item.byte_size&&rasterMime(original.data)===item.mime,'ORIGINAL_SOURCE_INTEGRITY');}
+   const key='ig-original-'+item.sha256+'.'+({'image/png':'png','image/jpeg':'jpg','image/webp':'webp'})[item.mime],found=await warehouse.find({key,root_id:rootId,owner_id:ownerId});ensure(Array.isArray(found),'DRIVE_SEARCH_UNVERIFIED');ensure(found.length<=1,'DUPLICATE_ORIGINAL_CONFLICT');let file_id=found[0]?.file_id;
+   if(!file_id){const lease=await warehouse.reserve({key,request_id,owner_id:ownerId});ensure(lease?.owned===true&&!lease.uncertain,'UPLOAD_RECONCILIATION_REQUIRED');const original=await source.readOriginal({project_id,version_id:item.version_ids[0],expected_revision});try{const result=await warehouse.put({key,data:original.data,mime:item.mime,root_id:rootId,owner_id:ownerId});ensure(result?.file_id,'UPLOAD_OUTCOME_UNKNOWN');file_id=result.file_id;await warehouse.record({key,file_id,request_id,owner_id:ownerId});}catch(e){await warehouse.markUnknown({key,request_id,owner_id:ownerId});throw e;}}
+   await readVerified(file_id,item);originals.push({...item,key,file_id,bytes_verified:true});
+  }
+  const manifest={schema:'imagegraph.originals.manifest.v1',owner_id:ownerId,root_id:rootId,project_id,revision:expected_revision,originals,versions:p.versions.map(v=>({id:v.id,asset_id:v.asset_id??null,sha256:v.sha256,mime:v.mime,byte_size:v.byte_size}))};return {manifest,manifest_sha256:await hash(stable(manifest)),unique_originals:originals.length,version_count:p.versions.length,verified:true};
+ }
+ async function restore({manifest,manifest_sha256,target_project_id,request_id}){
+  ensure(await hash(stable(manifest))===manifest_sha256&&manifest.schema==='imagegraph.originals.manifest.v1','ORIGINAL_MANIFEST_INTEGRITY');ensure(manifest.owner_id===ownerId&&manifest.root_id===rootId&&manifest.project_id!==target_project_id,'RESTORE_SCOPE',403);ensure(sink,'RESTORE_PORT_REQUIRED');
+  for(const item of manifest.originals){const row=await readVerified(item.file_id,item);await sink.putOriginal({target_project_id,sha256:item.sha256,data:row.data,mime:item.mime,request_id});}
+  for(const v of manifest.versions){const item=manifest.originals.find(x=>x.sha256===v.sha256&&x.version_ids.includes(v.id));ensure(item&&item.mime===v.mime&&item.byte_size===v.byte_size,'VERSION_ORIGINAL_MISSING');const row=await sink.readOriginal({target_project_id,sha256:v.sha256});ensure(row&&await hash(row.data)===v.sha256,'RESTORE_ORIGINAL_UNVERIFIED');}return {target_project_id,originals_verified:true,version_count:manifest.versions.length};
+ }
+ async function verifyReferences(p){const versions=new Map(p.versions.map(v=>[v.id,v]));for(const a of p.assets)ensure(versions.has(a.currentVersionId),'RESTORED_ASSET_VERSION_MISSING');for(const n of p.nodes)if(n.id!=='generation')ensure(versions.has(n.versionId),'RESTORED_NODE_VERSION_MISSING');for(const r of [...p.runs,...(p.task_trash||[]).map(x=>x.run)])for(const ref of r.spec.references)ensure(versions.get(ref.asset_version_id)?.sha256===ref.sha256,'RESTORED_RUN_REFERENCE_MISSING');return {verified:true};}
+ return {backup,restore,verifyReferences,readVerified};
+}

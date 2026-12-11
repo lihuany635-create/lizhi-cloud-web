@@ -1,4 +1,4 @@
-import {BACKUP_BYTES} from './limits.mjs';
+import {BACKUP_BYTES} from './limits.mjs?v=36';
 export const ROLES={identity:'角色外觀',scene:'場景配置',pose:'動作姿勢',composition:'鏡位構圖',style:'畫面風格',continuity:'前後連貫'};
 export const uid=()=>crypto.randomUUID();
 export const clone=x=>structuredClone(x);

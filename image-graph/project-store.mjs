@@ -1,5 +1,5 @@
-import {allProjectRuns} from './task-actions.mjs';
-import {returnedReference} from './returned-images.mjs?v=28';
+import {allProjectRuns} from './task-actions.mjs?v=36';
+import {returnedReference} from './returned-images.mjs?v=36';
 export function projectSummary(p){return {id:p.id,name:p.name,revision:p.revision,created_at:p.created_at,updated_at:p.updated_at||p.created_at,assets:p.assets.length,runs:p.runs.length,cloud_project:p.cloud_project||null,archived_at:p.archived_at||null}}
 export function portableProject(p){const snapshot=structuredClone(p);delete snapshot.cloud_project;delete snapshot.storage_token;for(const v of projectVersions(snapshot))delete v.data;return snapshot}
 export function projectVersions(p){return [...p.versions,...allProjectRuns(p).flatMap(r=>r.outputs.map(o=>o.version))]}
