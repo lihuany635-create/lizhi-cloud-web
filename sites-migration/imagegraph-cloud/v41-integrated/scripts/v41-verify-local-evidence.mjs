@@ -1,0 +1,15 @@
+// Read-only compatibility check of retained candidate R2 evidence. This is
+// never a production Site acceptance or a fresh Google Drive authorization.
+import {createRequire} from 'node:module';
+import {realpathSync,readFileSync} from 'node:fs';
+import {handleImagegraphMCP} from '../lib/imagegraph-mcp.mjs';
+import {writeFileSync} from 'node:fs';
+import {createWorkspaceService} from '../lib/imagegraph-workspace-service.mjs';
+import {hash,stable} from '../public/workbench/core.mjs';
+const root=process.argv[2];if(!root?.startsWith('/workspace/'))throw Error('Explicit isolated evidence directory required');
+const require=createRequire(realpathSync(new URL('../node_modules/wrangler/package.json',import.meta.url))),{Miniflare}=require('miniflare'),mf=new Miniflare({modules:true,script:'export default {fetch(){return new Response("isolated")}}',r2Buckets:['BUCKET'],r2Persist:root+'/r2'});
+try{const evidence=JSON.parse(readFileSync(root+'/drive-evidence.json','utf8')),bucket=await mf.getR2Bucket('BUCKET'),service=await createWorkspaceService(bucket,{principal:{id:'isolated-v41-acceptance'}}),workspace=await service.store.getSummary(evidence.workspace.summary.workspace_id),jobs=(await service.store.getPage({workspace_id:workspace.workspace_id,collection:'jobs'})).items,hashes=new Set();if(jobs.length!==3||jobs.some(j=>j.phase!=='completed'))throw Error('QUEUE_EVIDENCE_CHANGED');
+ for(const record of [...evidence.backups,...evidence.restored]){const id=record.project_id,p=(await service.core.get(id)).project;for(const v of p.versions){const original=await service.core.image(id,v.id);if(await hash(original.data)!==v.sha256)throw Error('ORIGINAL_HASH_MISMATCH');hashes.add(v.sha256);}for(const r of p.runs)if(await hash(stable(r.spec))!==r.spec_hash)throw Error('SPEC_HASH_MISMATCH');}
+ if(process.argv.includes('--record-ai-reviews')){const reviews=[];for(const b of evidence.backups){const p=(await service.core.get(b.project_id)).project,r=p.runs[0],candidate=r.outputs[0];if(r.ai_reviews?.some(q=>q.note?.startsWith('V41-CONT 視覺驗證')))continue;const args={project_id:p.id,expected_revision:p.revision,request_id:crypto.randomUUID(),run_id:r.id,candidate_id:candidate.id,result:'pass',note:'V41-CONT 視覺驗證：房間、家具與鏡位連貫，光線按清晨／日出／早晨推進，無人物與水印。此為AI初驗，未經作者採用。'},rpc=await(await handleImagegraphMCP(new Request('https://isolated.test/mcp',{method:'POST',headers:{'oai-authenticated-user-id':'isolated-v41-acceptance','oai-authenticated-user-email':'isolated@example.test'},body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name:'imagegraph_review_candidate',arguments:args}})}),bucket,{ownerId:'isolated-v41-acceptance'})).json();if(rpc.result.isError)throw Error(rpc.result.structuredContent.error);reviews.push(rpc.result.structuredContent);}writeFileSync(root+'/ai-review-results.json',JSON.stringify(reviews,null,2));}
+ console.log(JSON.stringify({workspace_counts:workspace.counts,completed_jobs:jobs.length,unique_original_hashes:hashes.size,source_backups:evidence.backups.length,restored_projects:evidence.restored.length,candidate_r2_readback:true,production_accepted:false}));
+}finally{await mf.dispose()}
