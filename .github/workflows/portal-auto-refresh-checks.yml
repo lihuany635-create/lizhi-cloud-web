@@ -10,6 +10,10 @@ on:
       - 'sw.js'
       - 'production/ai-workbench.js'
       - 'tests/portal-auto-refresh.test.mjs'
+      - 'tests/lazy-loader.test.mjs'
+      - 'engineering/**'
+      - 'auth.js'
+      - 'workspace-ui.css'
       - '.github/workflows/portal-auto-refresh-checks.yml'
 permissions:
   contents: read
@@ -29,4 +33,4 @@ jobs:
           node --check production/ai-workbench.js
           node --check sw.js
       - name: Verify update notification, cache parity and polling
-        run: node --test tests/portal-auto-refresh.test.mjs tests/usage-library-route.test.mjs
+        run: node --test tests/portal-auto-refresh.test.mjs tests/lazy-loader.test.mjs tests/usage-library-route.test.mjs engineering/tests/*.test.mjs

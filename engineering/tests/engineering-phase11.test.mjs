@@ -1,4 +1,5 @@
 import test from "node:test";
+import {assertActiveEngineeringPrecache, assertFinanceStorageIsolation, engineeringScripts} from "./portal-contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -58,8 +59,8 @@ test("P11-42 UI hides supervision when disabled",()=>assert.doesNotMatch(Workspa
 test("P11-43 UI shows supervision when enabled",()=>assert.match(Workspace.render({project,modules:[Woodworking,Supervision],supervision:{inspections:[],defects:[],checklist:Checklist.template}}),/監造／施工管理/));
 test("P11-44 multi-module UI keeps woodworking isolated",()=>{const html=Workspace.render({project,modules:[Woodworking,Supervision],supervision:{inspections:[],defects:[],checklist:Checklist.template}});assert.match(html,/家具設計/);assert.match(html,/監造／施工管理/);});
 test("P11-45 missing attachment relation renders safely",()=>{const snap=Checklist.snapshot(checklistResults()),inspection=Inspection.create({id:"i",project_id:"p1",inspection_type:"site",title:"I",location:"L",inspected_at:stamp,checklist_template_id:snap.template_id,checklist_template_version:snap.template_version,checklist_snapshot:snap,result:"pass",attachment_ids:["gone"],created_at:stamp,updated_at:stamp});assert.match(Workspace.render({project,modules:[Supervision],supervision:{inspections:[inspection],defects:[],checklist:Checklist.template},projectData:{attachments:[]}}),/missing relation/);});
-test("P11-46 production loads module before runtime",()=>assert.match((read("index.html")+read("loader.js")),/supervision\/module\.js\?v=4[\s\S]*engineering\.js\?v=17/));
-test("P11-47 service worker caches supervision",()=>{const source=read("sw.js");assert.match(source,/lizhi-cloud-v80/);assert.match(source,/supervision-service\.js\?v=1/);});
-test("P11-48 Finance DB stays v1",()=>assert.match(read("finance/storage/finance-db.js"),/DB_VERSION=1/));
+test("P11-46 production loads module before runtime",()=>assert.match(engineeringScripts(read),/supervision\/module\.js\?v=4[\s\S]*engineering\.js\?v=\d+/));
+test("P11-47 service worker caches supervision",async()=>{await assertActiveEngineeringPrecache(read,"engineering/modules/supervision/supervision-service.js");});
+test("P11-48 Finance storage remains isolated",()=>assertFinanceStorageIsolation(read));
 test("P11-49 supervision code never imports Finance",()=>{const source=fs.readdirSync(path.join(root,"engineering/modules/supervision"),{recursive:true}).filter(file=>String(file).endsWith(".js")).map(file=>fs.readFileSync(path.join(root,"engineering/modules/supervision",file),"utf8")).join("\n");assert.doesNotMatch(source,/FinanceStorage|finance\/|finance_transactions/);});
 test("P11-50 runtime keeps Phase 10 local simulation",()=>{const source=read("engineering/engineering.js");assert.match(source,/EngineeringLocalSyncAdapter\.create/);assert.doesNotMatch(source,/Cloudflare|supabase\.from/);});

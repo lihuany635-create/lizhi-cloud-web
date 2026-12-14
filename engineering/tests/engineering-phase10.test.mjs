@@ -1,4 +1,5 @@
 import test from "node:test";
+import {assertActiveEngineeringPrecache, assertFinanceStorageIsolation, engineeringScripts} from "./portal-contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -112,10 +113,10 @@ const project={id:"p",workspace_id:"w",name:"Project",status:"active",module_ids
 test("P10-71 UI distinguishes local save from cloud sync",()=>{const html=Workspace.render({project,sync:{online:true,cloud_enabled:false,pending_count:2,conflicts:[]}});assert.match(html,/已存在這台裝置/);assert.match(html,/待同步 <b>2/);});
 test("P10-72 UI displays offline explicitly",()=>assert.match(Workspace.render({project,sync:{online:false,conflicts:[]}}),/>離線中</));
 test("P10-73 UI exposes conflict choices",()=>{const html=Workspace.render({project,sync:{online:true,conflicts:[{id:"c",entity_type:"notes",entity_id:"n",reason:"CONCURRENT_UPDATE",local_version:{},remote_version:{}}]}});for(const label of["保留這台的版本","保留雲端版本","建立新版本","稍後"])assert.match(html,new RegExp(label));});
-test("P10-74 production loads sync contracts before runtime",()=>{const html=(read("index.html")+read("loader.js"));assert.match(html,/data-classification\.js[\s\S]*sync-contracts\.js[\s\S]*inbox-service\.js[\s\S]*project-workspace\.js\?v=\d+[\s\S]*engineering\.js\?v=17/);});
-test("P10-75 service worker caches Phase 10 surface",()=>{const source=read("sw.js");assert.match(source,/lizhi-cloud-v80/);assert.match(source,/sync-service\.js\?v=1/);});
+test("P10-74 production loads sync contracts before runtime",()=>{const html=engineeringScripts(read);assert.match(html,/data-classification\.js[\s\S]*sync-contracts\.js[\s\S]*inbox-service\.js[\s\S]*project-workspace\.js\?v=\d+[\s\S]*engineering\.js\?v=\d+/);});
+test("P10-75 service worker caches Phase 10 surface",async()=>{await assertActiveEngineeringPrecache(read,"engineering/sync/sync-service.js");});
 test("P10-76 architecture explicitly says no production cloud",()=>assert.match(read("engineering/phase10-offline-sync-architecture.md"),/not production cloud sync/i));
 test("P10-77 architecture defines clock-skew defense",()=>assert.match(read("engineering/phase10-offline-sync-architecture.md"),/Client timestamps are diagnostic only/i));
 test("P10-78 architecture defines Cloud RLS gate",()=>assert.match(read("engineering/phase10-offline-sync-architecture.md"),/RLS for SELECT\/INSERT\/UPDATE\/DELETE/));
 test("P10-79 generic root sync is not imported by Engineering sync",()=>{const code=fs.readdirSync(path.join(root,"engineering/sync"),{recursive:true}).filter(file=>String(file).endsWith(".js")).map(file=>read(`engineering/sync/${String(file).replaceAll("\\","/")}`)).join("\n");assert.doesNotMatch(code,/require\([^)]*["']\.\.\/\.\.\/sync\.js/);});
-test("P10-80 Finance DB remains v1 and Phase 10 writes no Finance data",()=>{assert.match(read("finance/storage/finance-db.js"),/DB_VERSION=1/);const code=fs.readdirSync(path.join(root,"engineering/sync"),{recursive:true}).filter(file=>String(file).endsWith(".js")).map(file=>read(`engineering/sync/${String(file).replaceAll("\\","/")}`)).join("\n");assert.doesNotMatch(code,/FinanceStorage|finance_transactions|write_finance/i);});
+test("P10-80 Finance storage remains isolated and Phase 10 writes no Finance data",()=>{assertFinanceStorageIsolation(read);const code=fs.readdirSync(path.join(root,"engineering/sync"),{recursive:true}).filter(file=>String(file).endsWith(".js")).map(file=>read(`engineering/sync/${String(file).replaceAll("\\","/")}`)).join("\n");assert.doesNotMatch(code,/FinanceStorage|finance_transactions|write_finance/i);});

@@ -1,4 +1,5 @@
 import test from "node:test";
+import {assertFinanceStorageIsolation} from "./portal-contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -123,7 +124,7 @@ test("E1-23 repository contains no UI, AI, or woodworking rules",()=>{
   const source=read("engineering/core/projects/project-repository.js");assert.doesNotMatch(source,/document\.|innerHTML|woodworking|木工|fetch\(|callAI/);
 });
 test("E1-24 Phase 1 does not modify existing sync or Finance storage",()=>{
-  assert.match(read("finance/storage/finance-db.js"),/DB_VERSION=1/);assert.doesNotMatch(read("sync.js"),/engineering/i);assert.doesNotMatch(read("engineering/storage/engineering-db.js"),/lizhi-finance|lizhi-local-cloud/);
+  assertFinanceStorageIsolation(read);assert.doesNotMatch(read("sync.js"),/engineering/i);assert.doesNotMatch(read("engineering/storage/engineering-db.js"),/lizhi-finance|lizhi-local-cloud/);
 });
 test("E1-25 later phases do not add forbidden project fields or platform features",()=>{
   const source=fs.readdirSync(path.join(root,"engineering"),{recursive:true}).filter(file=>/\.js$/.test(file)&&!String(file).includes("tests")).map(file=>read(path.join("engineering",String(file)))).join("\n");

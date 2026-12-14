@@ -1,4 +1,5 @@
 import test from "node:test";
+import {assertFinanceStorageIsolation} from "./portal-contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -52,7 +53,7 @@ test("P12-37 archived master renders historical hint",()=>{const html=Workspace.
 test("P12-38 production loads foundation before service",()=>assert.match((read("index.html")+read("loader.js")),/foundation-models\.js\?v=1[\s\S]*supervision-service\.js\?v=1/));
 test("P12-39 service worker caches Phase 12 foundation",()=>assert.match(read("sw.js"),/foundation-models\.js\?v=1/));
 test("P12-40 Core has no supervision special case",()=>{const source=fs.readdirSync(path.join(root,"engineering/core"),{recursive:true}).filter(file=>String(file).endsWith(".js")).map(file=>fs.readFileSync(path.join(root,"engineering/core",file),"utf8")).join("\n");assert.doesNotMatch(source,/if\s*\([^)]*supervision|modules\/supervision/);});
-test("P12-41 Finance DB remains v1",()=>assert.match(read("finance/storage/finance-db.js"),/DB_VERSION=1/));
+test("P12-41 Finance storage remains isolated",()=>assertFinanceStorageIsolation(read));
 test("P12-42 Phase 12 never imports Finance",()=>{const source=read("engineering/modules/supervision/foundation-models.js")+read("engineering/modules/supervision/supervision-service.js");assert.doesNotMatch(source,/FinanceStorage|finance_transactions|finance\//);});
 test("P12-43 profile/party changes do not use sync atomic commit",()=>assert.doesNotMatch(read("engineering/modules/supervision/supervision-service.js"),/commitEntityChange/));
 test("P12-44 production keeps local simulation",()=>{const source=read("engineering/engineering.js");assert.match(source,/EngineeringLocalSyncAdapter\.create/);assert.doesNotMatch(source,/supabase\.from|Cloudflare/);});

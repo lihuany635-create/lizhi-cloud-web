@@ -1,4 +1,5 @@
 import test from "node:test";
+import {assertFinanceStorageIsolation, engineeringScripts} from "./portal-contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,9 +64,11 @@ test("E0-09 workspace exposes an isolated Engineering renderer",()=>{
   assert.match(workspace,/Engineering Hub failed safely/);
 });
 
-test("E0-10 production entry loads Engineering before workspace",()=>{
-  const index=(read("index.html")+read("loader.js"));
-  assert.match(index,/engineering\/engineering\.js\?v=17[\s\S]*workspace-ui\.js\?v=24/);
+test("E0-10 portal loads the lazy-loader before its consumer; Engineering runtime is in its group",()=>{
+  const index=read("index.html");
+  assert.match(index,/<script src="\.\/loader\.js\?v=\d+"[^>]*>[\s\S]*?<script src="\.\/workspace-ui\.js\?v=\d+"/);
+  assert.doesNotMatch(index,/<script[^>]*src="[^"]*engineering\/engineering\.js/);
+  assert.match(engineeringScripts(read),/\.\/engineering\/engineering\.js\?v=\d+$/);
 });
 
 test("E0-11 Phase 0 does not introduce persistence or AI",()=>{
@@ -73,7 +76,7 @@ test("E0-11 Phase 0 does not introduce persistence or AI",()=>{
   assert.doesNotMatch(source,/indexedDB\.open|localStorage\.(setItem|removeItem)|supabase\.from|fetch\(|MediaRecorder|getUserMedia/);
 });
 
-test("E0-12 existing storage and Finance DB versions remain unchanged",()=>{
+test("E0-12 the portal storage version is unchanged and Finance remains isolated",()=>{
   assert.match(read("app.js"),/const DB_VERSION=1/);
-  assert.match(read("finance/storage/finance-db.js"),/DB_VERSION=1/);
+  assertFinanceStorageIsolation(read);
 });

@@ -1,4 +1,5 @@
 import test from "node:test";
+import {assertFinanceStorageIsolation} from "./portal-contract.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -74,4 +75,4 @@ test("E2-36 calculations store has project, formula and time indexes",()=>{const
 test("E2-37 Project Workspace renders generic Calculation UI and History",()=>{const project={id:"p",workspace_id:"w",name:"P",status:"active",module_ids:[],created_at:"2026-10-03T00:00:00Z",updated_at:"2026-10-03T00:00:00Z",metadata:{}};const html=Workspace.render({project,formulas:[Rectangle.definition],history:[Record.create({id:"r",project_id:"p",module_id:"demo",formula_id:"demo.rectangle-area",formula_version:"1.0.0",input:{length:2,width:2,unit:"m"},result:{area:4,area_unit:"m²"},created_at:"2026-10-03T00:00:00Z"})]});assert.match(html,/矩形面積/);assert.match(html,/最近計算/);assert.match(html,/demo\.rectangle-area/);});
 test("E2-38 UI never calls formula execute or IndexedDB directly",()=>{const source=[read("engineering/pages/project-workspace.js"),read("engineering/engineering.js")].join("\n");assert.doesNotMatch(source,/\.execute\(|indexedDB/);assert.match(source,/calculationEngine\.calculate/);});
 test("E2-39 production assets load engine before demo pack and UI",()=>{const index=(read("index.html")+read("loader.js"));assert.match(index,/calculation-engine\.js[\s\S]*rectangle-area\.js[\s\S]*demo-formula-pack\.js[\s\S]*project-workspace\.js[\s\S]*engineering\.js/);});
-test("E2-40 redline schemas remain isolated",()=>{assert.match(read("finance/storage/finance-db.js"),/DB_VERSION=1/);assert.doesNotMatch(read("sync.js"),/engineering|calculation/i);assert.doesNotMatch(read("engineering/core/calculation/calculation-engine.js"),/finance/i);});
+test("E2-40 redline schemas remain isolated",()=>{assertFinanceStorageIsolation(read);assert.doesNotMatch(read("sync.js"),/engineering|calculation/i);assert.doesNotMatch(read("engineering/core/calculation/calculation-engine.js"),/finance/i);});
