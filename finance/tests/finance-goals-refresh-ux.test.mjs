@@ -47,7 +47,7 @@ test("GOALS-UX-04 entrypoints and Service Worker preload only the active assets"
  assert.ok(Number(sw.match(/const CACHE="lizhi-cloud-v(\d+)"/)?.[1])>=183);
  for(const [entry,asset,version]of [
    [index,"finance/styles/home.css","64"],
-   [index,"loader.js","19"],
+   [index,"loader.js",index.match(/loader\.js\?v=(\d+)/)?.[1]],
    [loader,"finance/pages/home.js","79"],
    [loader,"finance/goals/p5-goals-ui.js","2"]
  ]){

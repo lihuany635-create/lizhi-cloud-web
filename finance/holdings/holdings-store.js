@@ -84,7 +84,8 @@
       const valid=Domain.validateHolding(input),now=stamp();
       const existing=id?await mine(id,ownerId):null;
       if(id&&!existing)throw fail("HOLDING_NOT_FOUND","找不到這筆持股。");
-      if(existing&&existing.code.startsWith("US:")!==valid.code.startsWith("US:"))
+      const market=code=>code.startsWith("HK:")?"HK":code.startsWith("US:")?"US":"TW";
+      if(existing&&market(existing.code)!==market(valid.code))
         throw Object.assign(fail("HOLDING_INVALID","不能修改既有持股的市場幣別，請另建持股。"),{field:"code"});
       const record={...(existing||{}),...valid,id:existing?.id||newId(),ownerId,
         version:existing?.version??0,dirty:true,createdAt:existing?.createdAt||now,updatedAt:now};

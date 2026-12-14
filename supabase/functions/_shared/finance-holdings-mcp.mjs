@@ -58,7 +58,7 @@ async function savedUsQuotes(admin,uid,holdings){
     savedAt:r.saved_at,stockUrl:r.stock_url,fx:{pair:"USD/TWD",rate:Number(r.usd_twd),at:r.fx_as_of,source:"bank-of-taiwan",url:r.fx_url}}]));
 }
 export async function holdingsReport({admin,uid,fetchQuotesImpl=defaultMarketQuotes,market="all"}){
-  const holdings=(await readOwnerHoldings(admin,uid)).filter(h=>market==="all"||(h.code.startsWith("US:")?"US":"TW")===market);
+  const holdings=(await readOwnerHoldings(admin,uid)).filter(h=>market==="all"||(h.code.startsWith("HK:")?"HK":h.code.startsWith("US:")?"US":"TW")===market);
   const latest=holdings.reduce((t,h)=>!t||h.updatedAt>t?h.updatedAt:t,null);
   if(!holdings.length)return {holdings:[],totals:null,quote_status:"no_holdings",latest_holding_updated_at:null,notice:"雲端沒有持股紀錄（可能尚未在理財管家登錄或同步）。"};
   const {fees,source:feeSource}=await readOwnerFees(admin,uid);
@@ -72,19 +72,19 @@ export async function holdingsReport({admin,uid,fetchQuotesImpl=defaultMarketQuo
   const s=summarize(holdings,{...quotes,...fallback},fees);
   if(s.pricedCount===s.count&&!s.partial)quoteStatus="ok";
   else if(quoteStatus==="ok"||s.pricedCount>0)quoteStatus="partial";
-  const hasUS=holdings.some(h=>h.code.startsWith("US:")),nonePriced=hasUS&&!s.pricedCount;
-  const fxMissing=[...new Set(s.rows.filter(r=>r.missingReason==="usd_twd_missing").map(r=>r.code))];
+  const hasUS=holdings.some(h=>h.code.startsWith("US:")),hasHK=holdings.some(h=>h.code.startsWith("HK:")),nonePriced=(hasUS||hasHK)&&!s.pricedCount;
+  const fxMissing=[...new Set(s.rows.filter(r=>["usd_twd_missing","hkd_twd_missing"].includes(r.missingReason)).map(r=>r.code))];
   return {
     holdings:s.rows.sort((a,b)=>(b.marketValue||0)-(a.marketValue||0)).map(r=>({id:r.id,version:holdings.find(h=>h.id===r.id)?.version??null,registered_name:holdings.find(h=>h.id===r.id)?.name??"",tax_category:r.taxCategory,code:r.code,name:r.name,etf:r.etf,tax_class:r.taxClass,tax_basis:r.taxBasis,shares:r.shares,avg_cost:r.avgCost,cost:r.cost,
-      ...(r.currency==="USD"?{currency:"USD",exchange:r.exchange??null,summary_currency:"TWD",valuation_saved_at:r.savedAt??null,stock_source_url:r.stockUrl??null,native_cost:r.nativeCost,native_market_value:r.nativeMarketValue??null,native_unrealized:r.nativeUnrealized??null,native_sell_fee:r.nativeSellFee??null,native_net_unrealized:r.nativeNetUnrealized??null,net_unrealized:r.netUnrealized??null,fees_known:r.feesKnown,fee_schedule:r.feeSchedule??null,unrealized_basis:r.unrealizedBasis,stale:r.stale===true,valuation_basis:r.valuationBasis,current_market_value:r.currentMarketValue,usd_twd:r.fx??null}:{}),
+      ...(r.currency?{currency:r.currency,exchange:r.exchange??null,summary_currency:"TWD",valuation_saved_at:r.savedAt??null,stock_source_url:r.stockUrl??null,native_cost:r.nativeCost,native_market_value:r.nativeMarketValue??null,native_unrealized:r.nativeUnrealized??null,native_sell_fee:r.nativeSellFee??null,native_net_unrealized:r.nativeNetUnrealized??null,net_unrealized:r.netUnrealized??null,fees_known:r.feesKnown,fee_schedule:r.feeSchedule??null,unrealized_basis:r.unrealizedBasis,stale:r.stale===true,valuation_basis:r.valuationBasis,current_market_value:r.currentMarketValue,...(r.currency==="HKD"?{hkd_twd:r.fx??null}:{usd_twd:r.fx??null})}:{}),
       ...(r.hasQuote?{price:r.price,price_source:r.priceSource,prev_close:r.prevClose,market:r.market,quoted_at:r.quotedAt,market_value:r.marketValue,est_sell_fee:r.sellFee,est_sell_tax:r.sellTax,
-        unrealized:r.unrealized,unrealized_pct:r.unrealizedPct,day_change:r.dayChange,day_change_pct:r.dayChangePct,weight_pct:r.weight,known_weight_pct:r.knownWeightPct,weight_basis:r.weightBasis}:{price:r.currency==="USD"?r.price??null:null,quote_missing_reason:r.missingReason??(failed.includes(r.code)?"quote_service_failed":"not_found")})})),
+        unrealized:r.unrealized,unrealized_pct:r.unrealizedPct,day_change:r.dayChange,day_change_pct:r.dayChangePct,weight_pct:r.weight,known_weight_pct:r.knownWeightPct,weight_basis:r.weightBasis}:{price:r.currency?r.price??null:null,quote_missing_reason:r.missingReason??(failed.includes(r.code)?"quote_service_failed":"not_found")})})),
     totals:{count:s.count,priced_count:s.pricedCount,cost:nonePriced?null:s.pricedCost,market_value:nonePriced?null:s.marketValue,unrealized:nonePriced?null:s.unrealized,unrealized_pct:nonePriced?null:s.unrealizedPct,
       day_change:s.dayChangeCount?s.dayChange:null,day_change_pct:s.dayChangeCount?s.dayChangePct:null,day_change_count:s.dayChangeCount,
       partial_valuation:s.partial,complete_market_value:s.completeMarketValue,stale_count:s.staleCount,fees_unknown_count:s.feesUnknownCount,unrealized_basis:s.unrealizedBasis,net_value:s.netValue,missing_quotes:s.missing},
-    quote_coverage:{requested:codes.length,priced:codes.length-new Set(s.missing).size,failed,not_found:s.missing.filter(c=>!failed.includes(c)&&!fxMissing.includes(c)),...(fxMissing.length?{missing_fx:fxMissing}:{})},
+    quote_coverage:{requested:codes.length,priced:new Set(s.rows.filter(r=>r.hasQuote&&!(r.currency==="HKD"&&r.stale)).map(r=>r.code)).size,failed,not_found:s.missing.filter(c=>!failed.includes(c)&&!fxMissing.includes(c)),...(fxMissing.length?{missing_fx:fxMissing}:{})},
     fees:{fee_rate:fees.feeRate,fee_discount:fees.feeDiscount,min_fee:fees.minFee,source:feeSource},
-    quote_status:quoteStatus,quotes_fetched_at:fetchedAt,latest_holding_updated_at:latest,currency:"TWD",notice:HOLDINGS_NOTICE+(hasUS?" 美股金額以 USD/TWD 參考匯率估算；美股費用依每檔本人券商設定估算；未設定者為稅費前損益，非歷史匯兌損益。":"")
+    quote_status:quoteStatus,quotes_fetched_at:fetchedAt,latest_holding_updated_at:latest,currency:"TWD",notice:HOLDINGS_NOTICE+(hasUS?" 美股金額以 USD/TWD 參考匯率估算；美股費用依每檔本人券商設定估算；未設定者為稅費前損益，非歷史匯兌損益。":"")+(hasHK?" 港股限港幣櫃台，以 HKD/TWD 參考匯率估算並呈現稅費前損益；不得與其他幣別混算。":"")
   };
 }
 
@@ -92,6 +92,6 @@ export async function quotesReport(codes,{fetchQuotesImpl=defaultMarketQuotes}={
   const list=normalizeMarketCodes(codes);
   if(list.length>10)throw new Error("TOO_MANY_CODES");
   const result=await fetchQuotesImpl(list);
-  return {quotes:list.filter(c=>result.quotes[c]).map(c=>result.quotes[c]),missing:result.missing,failed:result.failed||[],upstream_errors:result.upstreamErrors||{},fetched_at:result.fetchedAt,source:list.some(c=>c.startsWith("US:"))?"mixed-market":"twse-mis",
-    notice:list.some(c=>c.startsWith("US:"))?"美股及USD/TWD自動取得最新可用公開行情，可能延遲；顯示來源及時間。失敗保留舊值並標示過期，不是成交或銀行匯率。":"臺灣證券交易所公開即時報價，可能延遲數秒；非交易時段為最後成交或昨收。不構成投資建議。"};
+  return {quotes:list.filter(c=>result.quotes[c]).map(c=>result.quotes[c]),missing:result.missing,failed:result.failed||[],upstream_errors:result.upstreamErrors||{},fetched_at:result.fetchedAt,source:list.some(c=>/^(?:US|HK):/.test(c))?"mixed-market":"twse-mis",
+    notice:list.some(c=>/^(?:US|HK):/.test(c))?"海外股與 USD/TWD、HKD/TWD 自動取得最新可用公開行情，可能延遲；顯示來源及時間。失敗保留舊值並標示過期，不是成交或銀行匯率。":"臺灣證券交易所公開即時報價，可能延遲數秒；非交易時段為最後成交或昨收。不構成投資建議。"};
 }

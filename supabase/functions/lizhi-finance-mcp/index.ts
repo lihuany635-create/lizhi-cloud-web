@@ -200,20 +200,20 @@ const app = pipeline([
     const marketRead = { ...readOnly, openWorldHint: true };
     s.registerTool("finance_holdings", {
       title: "持股即時損益",
-      description: "讀取本人已同步的台股及美股，依可用報價估值；美股成本保留美元，市值以 USD/TWD 換算。只讀，不提供投資建議，不能下單。",
-      inputSchema: z.object({}), _meta: { securitySchemes: security }, annotations: marketRead,
-    }, async () => {
+      description: "讀取本人已同步的台股、美股、港股，依可用報價估值；海外股保留原幣成本，市值以 USD/TWD 或 HKD/TWD 換算。只讀，不提供投資建議，不能下單。",
+      inputSchema: z.object({ market: z.enum(["all","TW","US","HK"]).optional() }), _meta: { securitySchemes: security }, annotations: marketRead,
+    }, async ({market}) => {
       try {
-        const body = await holdingsReport({ admin, uid });
+        const body = await holdingsReport({ admin, uid, market });
         return ok({ ...body, source: "supabase_holdings_snapshot", snapshot_read_at: new Date().toISOString(), read_only: true });
       } catch (_err) {
         return fail("FINANCE_HOLDINGS_UNAVAILABLE：無法安全讀取持股，未回傳不完整的損益計算。");
       }
     });
     s.registerTool("finance_stock_quotes", {
-      title: "台股參考報價",
-      description: "查詢最多 10 檔台股公開報價。美股先由 AI 查來源並保存估值，再用持股工具讀取。",
-      inputSchema: z.object({ codes: z.array(z.string().regex(/^[0-9]{4,6}[A-Za-z]?$/)).min(1).max(10) }),
+      title: "台、美、港股參考報價",
+      description: "查詢最多 10 檔台股、美股或港股的公開參考價，如 2330、US:AAPL、0076.HK。海外股同時回傳適用的參考匯率。",
+      inputSchema: z.object({ codes: z.array(z.string().min(1).max(20)).min(1).max(10) }),
       _meta: { securitySchemes: security }, annotations: marketRead,
     }, async ({ codes }: { codes: string[] }) => {
       try {

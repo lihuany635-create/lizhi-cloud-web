@@ -25,25 +25,26 @@ export function sellCosts(code,shares,price,fees=DEFAULT_FEES,taxCategory="auto"
 }
 
 export function computeHolding(holding,quote,fees=DEFAULT_FEES,now=Date.now()){
-  if(holding.code.startsWith("US:")){
+  if(holding.code.startsWith("US:")||holding.code.startsWith("HK:")){
+    const hk=holding.code.startsWith("HK:"),currency=hk?"HKD":"USD",market=hk?"hk":"us";
     const precise=v=>Number(v.toPrecision(15));
     const nativeCost=precise(holding.shares*holding.avgCost);
     const base={id:holding.id,code:holding.code,name:quote?.name||holding.name||holding.code,shares:holding.shares,avgCost:holding.avgCost,
-      currency:"USD",nativeCost,cost:null,etf:quote?.instrument==="etf",taxCategory:holding.taxCategory||"auto",taxClass:null,taxBasis:"not_applicable_us",market:"us",...(quote?.savedAt?{savedAt:quote.savedAt,stockUrl:quote.stockUrl??null}:{})};
+      currency,nativeCost,cost:null,etf:quote?.instrument==="etf",taxCategory:holding.taxCategory||"auto",taxClass:null,taxBasis:hk?"not_applicable_hk":"not_applicable_us",market,...(quote?.savedAt?{savedAt:quote.savedAt,stockUrl:quote.stockUrl??null}:{})};
     const age=iso=>{const t=Date.parse(iso||"");return Number.isFinite(t)&&t<=now+300000?now-t:null};
     if(nativeCost>1e12)return {...base,nativeCost:null,hasQuote:false,missingReason:"valuation_precision_limit"};
     const qa=age(quote?.quotedAt);
-    if(quote?.currency!=="USD"||!Number.isFinite(quote.price)||quote.price<=0||qa===null||qa>30*86400000)
-      return {...base,hasQuote:false,missingReason:"us_quote_missing"};
+    if(quote?.currency!==currency||hk&&(quote?.code!==holding.code||quote?.exchange!=="HKG")||!Number.isFinite(quote.price)||quote.price<=0||qa===null||qa>30*86400000)
+      return {...base,hasQuote:false,missingReason:hk?"hk_quote_missing":"us_quote_missing"};
     const nativeMarketValue=precise(holding.shares*quote.price),nativeUnrealized=precise(nativeMarketValue-nativeCost);
     if(!Number.isSafeInteger(Math.round(nativeMarketValue*100)))return {...base,hasQuote:false,missingReason:"valuation_overflow"};
-    const native={...base,price:quote.price,exchange:quote.exchange??null,priceSource:quote.priceSource||"us_reference",quotedAt:quote.quotedAt,nativeMarketValue,nativeUnrealized,stockUrl:quote.sourceUrl||quote.stockUrl||null};
+    const native={...base,price:quote.price,exchange:quote.exchange??null,priceSource:quote.priceSource||(hk?"hk_reference":"us_reference"),quotedAt:quote.quotedAt,nativeMarketValue,nativeUnrealized,stockUrl:quote.sourceUrl||quote.stockUrl||null};
     const fx=quote.fx,fa=age(fx?.at),sources=["twelve-data","bank-of-taiwan","yahoo-finance"];
-    if(fx?.pair!=="USD/TWD"||typeof fx.rate!=="number"||!Number.isFinite(fx.rate)||fx.rate<10||fx.rate>100||!sources.includes(fx.source)||fa===null||fa>30*86400000)
-      return {...native,hasQuote:false,missingReason:"usd_twd_missing"};
+    if(fx?.pair!==(hk?"HKD/TWD":"USD/TWD")||typeof fx.rate!=="number"||!Number.isFinite(fx.rate)||fx.rate<(hk?1:10)||fx.rate>(hk?30:100)||!sources.includes(fx.source)||fa===null||fa>30*86400000)
+      return {...native,hasQuote:false,missingReason:hk?"hkd_twd_missing":"usd_twd_missing"};
     const marketValue=precise(nativeMarketValue*fx.rate),cost=precise(nativeCost*fx.rate);
     if(!Number.isFinite(marketValue)||!Number.isFinite(cost)||Math.abs(marketValue)>1e12||Math.abs(cost)>1e12)return {...native,hasQuote:false,missingReason:"valuation_overflow"};
-    const fee=holding.feeSchedule;
+    const fee=hk?null:holding.feeSchedule;
     const feesKnown=Boolean(fee&&["rate","perShare","minimum","flat","regulatoryRate"].every(k=>typeof fee[k]==="number"&&Number.isFinite(fee[k])&&fee[k]>=0));
     const nativeSellFee=feesKnown?round(Math.max(fee.minimum,nativeMarketValue*fee.rate+holding.shares*fee.perShare)+fee.flat+nativeMarketValue*fee.regulatoryRate,2):null;
     const nativeNetUnrealized=feesKnown?precise(nativeUnrealized-nativeSellFee):null;
@@ -71,18 +72,18 @@ export function computeHolding(holding,quote,fees=DEFAULT_FEES,now=Date.now()){
 
 export function summarize(holdings,quotes={},fees=DEFAULT_FEES,now=Date.now()){
   const rows=holdings.map(h=>computeHolding(h,quotes["holding:"+h.id]||quotes[h.code],fees,now));
-  const priced=rows.filter(r=>r.hasQuote);
-  const sum=(list,key)=>{const v=list.reduce((t,r)=>t+(r[key]||0),0);return rows.some(r=>r.currency==="USD")?Number(v.toPrecision(15)):round(v);};
+  const priced=rows.filter(r=>r.hasQuote&&!(r.currency==="HKD"&&r.stale));
+  const sum=(list,key)=>{const v=list.reduce((t,r)=>t+(r[key]||0),0);return rows.some(r=>Boolean(r.currency))?Number(v.toPrecision(15)):round(v);};
   const marketValue=sum(priced,"marketValue"),pricedCost=sum(priced,"cost");
   const isPartial=rows.some(r=>!r.hasQuote||r.stale);
-  const withWeight=rows.map(r=>({...r,weight:!isPartial&&r.hasQuote&&marketValue>0?round(r.marketValue/marketValue*100,2):null,knownWeightPct:r.hasQuote&&marketValue>0?round(r.marketValue/marketValue*100,2):null,weightBasis:isPartial?"priced_subtotal":"complete_holdings"}));
+  const withWeight=rows.map(r=>({...r,weight:!isPartial&&r.hasQuote&&marketValue>0?round(r.marketValue/marketValue*100,2):null,knownWeightPct:priced.includes(r)&&marketValue>0?round(r.marketValue/marketValue*100,2):null,weightBasis:isPartial?"priced_subtotal":"complete_holdings"}));
   const unrealized=sum(priced,"unrealized");
   const dayKnown=priced.filter(r=>r.dayChange!=null),dayChange=sum(dayKnown,"dayChange");
   const prevValue=sum(dayKnown,"marketValue")-dayChange;
   const missing=rows.filter(r=>!r.hasQuote).map(r=>r.code);
   return {rows:withWeight,count:rows.length,pricedCount:priced.length,missing,partial:missing.length>0||rows.some(r=>r.stale),staleCount:rows.filter(r=>r.stale).length,completeMarketValue:missing.length||rows.some(r=>r.stale)?null:marketValue,
     dayChangeCount:dayKnown.length,dayChangePartial:dayKnown.length<priced.length,
-    totalCost:sum(rows,"cost"),pricedCost,marketValue,netValue:missing.length||priced.some(r=>r.netValue===null)?null:sum(priced,"netValue"),feesUnknownCount:priced.filter(r=>r.currency==="USD"&&!r.feesKnown).length,unrealizedBasis:!priced.length&&rows.length?"unknown":priced.some(r=>r.currency==="USD"&&!r.feesKnown)?(priced.every(r=>r.currency==="USD"&&!r.feesKnown)?"before_fees":"mixed_before_and_after_fees"):"after_configured_fees",
+    totalCost:sum(rows,"cost"),pricedCost,marketValue,netValue:missing.length||priced.some(r=>r.netValue===null)?null:sum(priced,"netValue"),feesUnknownCount:priced.filter(r=>Boolean(r.currency)&&!r.feesKnown).length,unrealizedBasis:!priced.length&&rows.length?"unknown":priced.some(r=>Boolean(r.currency)&&!r.feesKnown)?(priced.every(r=>Boolean(r.currency)&&!r.feesKnown)?"before_fees":"mixed_before_and_after_fees"):"after_configured_fees",
     unrealized,unrealizedPct:pricedCost>0?round(unrealized/pricedCost*100,2):0,
     dayChange,dayChangePct:prevValue>0?round(dayChange/prevValue*100,2):0};
 }

@@ -373,17 +373,23 @@ return {GOALS_P5_TOOLS,validateGoalsP5};
 })();
 
 
+function canonicalHkOrUs(input){
+ const code=input.toUpperCase(),m=/^(?:HK:(0?\d{1,4})|(0?\d{1,4})\.HK)$/.exec(code);
+ if(m){const n=Number(m[1]??m[2]);return n>0&&n<10000?"HK:"+String(n).padStart(4,"0"):null;}
+ return /^[A-Z]/.test(code)&&!code.startsWith("US:")?"US:"+code:code;
+}
+
 export const {FINANCE_HOLDINGS_TOOLS,validateFinanceHoldingsTool}=(()=>{
 // P2 CANDIDATE: two READ-ONLY holdings tools appended to the existing private Finance Site.
 // No owner/user id in any schema (the Edge uses its fixed, verified owner). No writes, no trading.
 const object=(props={},required=[])=>({type:"object",properties:props,required,additionalProperties:false});
-const CODE="^(?:[0-9]{4,6}[A-Za-z]?|(?:[Uu][Ss]:)?[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$";
+const CODE="^(?:(?:[Hh][Kk]:0?[0-9]{1,4}|0?[0-9]{1,4}\\.[Hh][Kk])|[0-9]{4,6}[A-Za-z]?|(?:[Uu][Ss]:)?[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$";
 const FINANCE_HOLDINGS_TOOLS=Object.freeze([
   {name:"finance_holdings",
-    description:"Read the owner's synced Taiwan and U.S. holdings. Taiwan values use TWSE/TPEx quotes; U.S. values automatically use market quotes and USD/TWD with sources and times. Missing or stale data is excluded and marked partial. Read-only; not investment advice.",
-    inputSchema:object({market:{type:"string",enum:["all","TW","US"]}}),annotations:{readOnlyHint:true,openWorldHint:true}},
+    description:"Read the owner's synced Taiwan, U.S. and Hong Kong holdings. Taiwan values use TWSE/TPEx quotes; U.S. values automatically use market quotes and USD/TWD with sources and times. HKD-counter Hong Kong holdings use HKD/TWD and pre-fee P/L. Missing or stale data is excluded and marked partial. Read-only; not investment advice.",
+    inputSchema:object({market:{type:"string",enum:["all","TW","US","HK"]}}),annotations:{readOnlyHint:true,openWorldHint:true}},
   {name:"finance_stock_quotes",
-    description:"Automatically look up latest available Taiwan or U.S. stock/ETF quotes and USD/TWD for 1-10 symbols (e.g. 2330, 0050, 00679B). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
+    description:"Automatically look up latest available Taiwan, U.S. or Hong Kong stock/ETF quotes, plus USD/TWD or HKD/TWD for 1-10 symbols (e.g. 2330, AAPL, 0076.HK). Public market data, may be delayed a few seconds; outside trading hours shows the last trade or previous close. Read-only.",
     inputSchema:object({codes:{type:"array",minItems:1,maxItems:10,uniqueItems:true,items:{type:"string",pattern:CODE}}},["codes"]),
     annotations:{readOnlyHint:true,openWorldHint:true}}
 ]);
@@ -393,10 +399,11 @@ function validateFinanceHoldingsTool(name,args){
   if(!FINANCE_HOLDINGS_TOOLS.some(t=>t.name===name))return {ok:false,code:"HOLDINGS_UNKNOWN_TOOL"};
   if(!obj(args))return {ok:false,code:"HOLDINGS_INVALID_ARGS"};
   const keys=Object.keys(args);
-  if(name==="finance_holdings")return keys.some(k=>k!=="market")||(args.market!==undefined&&!["all","TW","US"].includes(args.market))?{ok:false,code:"HOLDINGS_INVALID_ARGS"}:{ok:true,args:args.market?{market:args.market}:{}};
+  if(name==="finance_holdings")return keys.some(k=>k!=="market")||(args.market!==undefined&&!["all","TW","US","HK"].includes(args.market))?{ok:false,code:"HOLDINGS_INVALID_ARGS"}:{ok:true,args:args.market?{market:args.market}:{}};
   if(keys.some(k=>k!=="codes")||!Array.isArray(args.codes)||args.codes.length<1||args.codes.length>10||
      args.codes.some(c=>typeof c!=="string"||!CODE_RE.test(c)))return {ok:false,code:"HOLDINGS_INVALID_ARGS"};
-  const codes=args.codes.map(c=>/^[A-Za-z]/.test(c)&&!/^US:/i.test(c)?"US:"+c.toUpperCase():c.toUpperCase());
+  const codes=args.codes.map(canonicalHkOrUs);
+  if(codes.includes(null))return {ok:false,code:"HOLDINGS_INVALID_ARGS"};
   if(new Set(codes).size!==codes.length)return {ok:false,code:"HOLDINGS_INVALID_ARGS"};
   return {ok:true,args:{codes}};
 }
@@ -415,14 +422,14 @@ function hasDecimalPlaces(value,places){
  const fraction=(coefficient.split(".")[1]||"").replace(/0+$/,"");
  return Math.max(0,fraction.length-Number(exponent))<=places;
 }
-const fields={code:{type:"string",pattern:"^(?:[0-9]{4,6}[A-Za-z]?|(?:[Uu][Ss]:)?[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$"},name:{type:"string",maxLength:40},
- shares:{type:"number",minimum:0.000001,maximum:1000000000,description:"Up to 6 decimal places; checked as decimal digits by the server, never rounded."},avg_cost:{type:"number",exclusiveMinimum:0,maximum:1000000,description:"USD for US holdings. Up to 4 decimal places; checked as decimal digits by the server, never rounded."},
+const fields={code:{type:"string",pattern:"^(?:(?:[Hh][Kk]:0?[0-9]{1,4}|0?[0-9]{1,4}\\.[Hh][Kk])|[0-9]{4,6}[A-Za-z]?|(?:[Uu][Ss]:)?[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$"},name:{type:"string",maxLength:40},
+ shares:{type:"number",minimum:0.000001,maximum:1000000000,description:"Up to 6 decimal places; checked as decimal digits by the server, never rounded."},avg_cost:{type:"number",exclusiveMinimum:0,maximum:1000000,description:"USD for U.S. holdings, HKD for Hong Kong HKD-counter holdings. Up to 4 decimal places; checked as decimal digits by the server, never rounded."},
  fee_schedule:{anyOf:[{type:"null"},{type:"object",additionalProperties:false,required:["broker","rate","perShare","minimum","flat","regulatoryRate"],properties:{broker:{type:"string",minLength:1,maxLength:60},rate:{type:"number",description:"Up to 8 decimal places; server validates without rounding.",minimum:0,maximum:0.1},perShare:{type:"number",description:"Up to 8 decimal places; server validates without rounding.",minimum:0,maximum:1000},minimum:{type:"number",description:"Up to 8 decimal places; server validates without rounding.",minimum:0,maximum:1000},flat:{type:"number",description:"Up to 8 decimal places; server validates without rounding.",minimum:0,maximum:1000},regulatoryRate:{type:"number",description:"Up to 8 decimal places; server validates without rounding.",minimum:0,maximum:0.1}}}]},
  tax_category:{type:"string",enum:["auto","stock","etf","exempt"]}};
 const request_id={type:"string",format:"uuid"},holding_id={type:"string",minLength:1,maxLength:160};
 const expected_version={type:"integer",minimum:1,maximum:9007199254740990};
 const FINANCE_HOLDING_WRITE_TOOLS=Object.freeze([
- {name:"finance_holding_create",description:"Register one holding (U.S. symbols AAPL or US:AAPL use USD average cost, up to six decimal share places and auto tax class; optional fee_schedule uses the owner's actual broker terms) only on the owner's explicit instruction. This does not buy shares or debit the ledger. Use a unique request_id; reuse it only to resolve an uncertain receipt. No private notes accepted.",inputSchema:object({request_id,...fields},["request_id","code","shares","avg_cost","tax_category"]),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
+ {name:"finance_holding_create",description:"Register one holding (U.S. symbols AAPL or US:AAPL use USD average cost, up to six decimal share places and auto tax class; optional fee_schedule uses the owner's actual broker terms; Hong Kong accepts HK:0076 or 0076.HK, integer shares, HKD average cost and auto tax class) only on the owner's explicit instruction. This does not buy shares or debit the ledger. Use a unique request_id; reuse it only to resolve an uncertain receipt. No private notes accepted.",inputSchema:object({request_id,...fields},["request_id","code","shares","avg_cost","tax_category"]),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
  {name:"finance_holding_update",description:"Edit specified holding fields only on explicit owner instruction. First read finance_holdings for holding_id and version. CAS rejects stale versions. No bank, trading, ledger or private-note changes.",inputSchema:object({request_id,holding_id,expected_version,fields:{...object(fields,[]),minProperties:1}},["request_id","holding_id","expected_version","fields"]),annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true}},
  {name:"finance_holding_delete",description:"Soft-delete only the exact holding identified by the owner. First read finance_holdings and match the owner's intended holding to its unique ID and version; clarify if ambiguous. No hard deletion, sale or ledger entry. No extra Passkey required.",inputSchema:object({request_id,holding_id,expected_version},["request_id","holding_id","expected_version"]),annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true}}
 ]);
@@ -434,7 +441,7 @@ function normalizeFields(value){
  if(!only(value,Object.keys(fields))||!Object.keys(value).length)return null;
  const out={};
  for(const [k,v] of Object.entries(value)){
-  if(k==="code"){if(typeof v!=="string"||!/^(?:[0-9]{4,6}[A-Za-z]?|(?:[Uu][Ss]:)?[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$/.test(v))return null;out[k]=v.toUpperCase();if(/^[A-Z]/.test(out[k])&&!out[k].startsWith("US:"))out[k]="US:"+out[k];}
+  if(k==="code"){if(typeof v!=="string"||!/^(?:(?:[Hh][Kk]:0?[0-9]{1,4}|0?[0-9]{1,4}\.[Hh][Kk])|[0-9]{4,6}[A-Za-z]?|(?:[Uu][Ss]:)?[A-Za-z][A-Za-z0-9]{0,5}(?:[.-][A-Za-z0-9]{1,2})?)$/.test(v))return null;out[k]=canonicalHkOrUs(v);if(!out[k])return null;}
   if(k==="name"){if(typeof v!=="string"||v.length>40||/[\x00-\x1f]/.test(v))return null;out[k]=v;}
   if(k==="shares"){if(typeof v!=="number"||!Number.isFinite(v)||v<0.000001||v>1000000000||!hasDecimalPlaces(v,6))return null;out[k]=v;}
   if(k==="avg_cost"){if(typeof v!=="number"||!Number.isFinite(v)||v<=0||v>1000000||!hasDecimalPlaces(v,4))return null;out[k]=v;}
@@ -442,7 +449,7 @@ function normalizeFields(value){
   if(k==="tax_category"){if(!fields.tax_category.enum.includes(v))return null;out[k]=v;}
  }
  if(out.code&&!out.code.startsWith("US:")&&((out.shares!==undefined&&!Number.isSafeInteger(out.shares))||out.fee_schedule!=null))return null;
- if(out.code?.startsWith("US:")&&out.tax_category&&out.tax_category!=="auto")return null;
+ if(/^(?:US|HK):/.test(out.code||"")&&out.tax_category&&out.tax_category!=="auto")return null;
  return out;
 }
 function validateFinanceHoldingWrite(name,args){

@@ -13,6 +13,7 @@ on:
       - 'supabase/migrations/*lizhi_finance*holdings*.sql'
       - 'tests/finance-holdings*.test.mjs'
       - 'tests/finance-us*.test.mjs'
+      - 'tests/finance-hk-holdings.test.mjs'
       - 'finance/sites/us-portfolio-candidate/**'
       - 'scripts/*finance-us*.mjs'
       - 'tests/finance-us-valuation-trigger.test.mjs'
@@ -39,7 +40,7 @@ jobs:
         with:
           node-version: '22'
       - name: Holdings, quotes and Site MCP unit/contract tests
-        run: node --test tests/finance-us-portfolio.test.mjs tests/finance-us-valuation-trigger.test.mjs tests/finance-us-holdings.test.mjs tests/finance-asset-overview.test.mjs tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
+        run: node --test tests/finance-hk-holdings.test.mjs tests/finance-us-portfolio.test.mjs tests/finance-us-valuation-trigger.test.mjs tests/finance-us-holdings.test.mjs tests/finance-asset-overview.test.mjs tests/finance-holdings.test.mjs tests/finance-holdings-mcp.test.mjs tests/finance-holdings-p1.test.mjs tests/finance-holdings-site.test.mjs tests/finance-holdings-write.test.mjs tests/finance-holdings-site-worker.test.mjs tests/finance-site-mcp.test.mjs tests/finance-ui-site-contract.test.mjs tests/finance-mcp-contract.test.mjs
 
       - name: Install pinned disposable PostgreSQL engine for MCP/browser integration
         run: npm install --prefix "$RUNNER_TEMP/holdings-pg" @electric-sql/pglite@0.6.2 --ignore-scripts

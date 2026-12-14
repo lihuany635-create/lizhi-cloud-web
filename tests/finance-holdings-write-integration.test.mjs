@@ -183,3 +183,42 @@ test("HWRITE-PG complete MCP ↔ two browser devices, RLS/CAS/notes/deletion and
 
  }finally{await pg.close();}
 });
+
+test("HK-PG add HKD holding, browser sync, CAS market guard and private HKD cache",{skip:!process.env.HOLDINGS_PGLITE_MODULE},async()=>{
+ const {PGlite}=await import(process.env.HOLDINGS_PGLITE_MODULE);const pg=new PGlite();
+ try{
+  for(const file of ["finance/budget/verification/p1-isolated-fixture.sql","supabase/migrations/20261207120000_lizhi_finance_holdings.sql"]) await pg.exec(expand(path.join(root,file)));
+  await pg.exec("create role service_role nologin bypassrls");
+  for(const file of ["p1-holdings-versioning-candidate.sql","p3-holdings-writes-candidate.sql","us-fractional-portfolio-candidate.sql","us-public-market-cache-candidate.sql","hk-holdings-candidate.sql"])
+   await pg.exec(expand(path.join(root,"finance/holdings/sql",file)));
+  await pg.exec("grant select on public.lizhi_finance_holdings_settings to service_role");
+  const admin=client(pg);
+  const input={request_id:"531d26f8-4038-4443-8742-7431d616173c",code:"0076.HK",shares:40000,avg_cost:.21,tax_category:"auto"};
+  const valid=validateFinanceHoldingWrite("finance_holding_create",input);
+  assert.ok(valid.ok);
+  const result=await executeFinanceHoldingWrite({db:admin,owner:A},"finance_holding_create",valid.args);
+  assert.equal(result.read_back_verified,true);assert.equal(result.holding.code,"HK:0076");assert.equal(result.ledger_changed,false);
+  const holding_id=result.holding.id;
+  const store=Store.create({backend:Store.memoryBackend(),owner:async()=>A});
+  const sync=Cloud.create({store,client:client(pg,A),owner:async()=>A});
+  assert.equal((await sync.sync()).state,"ok");assert.equal((await store.list())[0].shares,40000);
+  await store.save({code:"HK:76",shares:41000,avgCost:.21,taxCategory:"auto"},{id:holding_id});
+  assert.equal((await sync.sync()).state,"ok");
+  const newVer=(await store.list())[0].version;
+  const badMarket=validateFinanceHoldingWrite("finance_holding_update",{request_id:"531d26f8-4038-4443-8742-7431d616173d",holding_id,expected_version:newVer,fields:{code:"0076"}});
+  await assert.rejects(()=>executeFinanceHoldingWrite({db:admin,owner:A},"finance_holding_update",badMarket.args),e=>e.code==="HOLDINGS_INVALID_ARGS");
+  const badShares=validateFinanceHoldingWrite("finance_holding_update",{request_id:"531d26f8-4038-4443-8742-7431d616173e",holding_id,expected_version:newVer,fields:{shares:1.5}});
+  await assert.rejects(()=>executeFinanceHoldingWrite({db:admin,owner:A},"finance_holding_update",badShares.args),e=>/HOLDINGS_/.test(e.code));
+  assert.deepEqual((await client(pg,B).from("lizhi_finance_holdings").select("id").eq("user_id",A)).data,[]);
+  const now=new Date().toISOString();
+  const fx={pair:"HKD/TWD",rate:4.2,at:now,source:"yahoo-finance",cachedAt:now};
+  const q={code:"HK:0076",currency:"HKD",price:.2,quotedAt:now,exchange:"HKG",instrument:"stock",source:"yahoo-finance",fx};
+  const report=await holdingsReport({admin,uid:A,market:"HK",fetchQuotesImpl:async()=>({quotes:{"HK:0076":q},fetchedAt:now})});
+  assert.equal(report.holdings[0].native_cost,8610);assert.equal(report.totals.market_value,34440);assert.equal(report.holdings[0].hkd_twd.rate,4.2);
+  await pg.query("select public.lizhi_finance_public_market_cache_put('HKD/TWD',$1::jsonb)",[JSON.stringify(fx)]);
+  await pg.query("select public.lizhi_finance_public_market_cache_put('HK:0076',$1::jsonb)",[JSON.stringify({code:"HK:0076",currency:"HKD",price:.2,quotedAt:now,source:"yahoo-finance"})]);
+  assert.equal((await pg.query("select count(*) n from public.lizhi_finance_public_market_cache where symbol like 'HK%'")).rows[0].n,2);
+  await assert.rejects(()=>pg.query("select public.lizhi_finance_public_market_cache_put('HKD/TWD',$1::jsonb)",[JSON.stringify({...fx,pair:"USD/TWD"})]),/MARKET_CACHE_INVALID/);
+  await assert.rejects(()=>pg.transaction(async tx=>{await tx.exec("set local role authenticated");await tx.query("select symbol from public.lizhi_finance_public_market_cache");}),/permission denied/);
+ }finally{await pg.close();}
+});

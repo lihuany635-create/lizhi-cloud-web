@@ -5,7 +5,7 @@ import {validateFinanceHoldingWrite,hasDecimalPlaces} from "./finance-holdings-w
 const fail=code=>{throw Object.assign(new Error(code),{code});};
 function safeRow(row){
  if(!row||typeof row.id!=="string"||!row.id||!Number.isSafeInteger(Number(row.version))||Number(row.version)<1||
- !/^(?:[0-9]{4,6}[A-Z]?|US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?)$/.test(row.code||"")||!Number.isFinite(Number(row.shares))||Number(row.shares)<=0||!hasDecimalPlaces(Number(row.shares),6)||(!row.code.startsWith("US:")&&!Number.isSafeInteger(Number(row.shares)))||
+ !/^(?:HK:(?!0000)[0-9]{4}|[0-9]{4,6}[A-Z]?|US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?)$/.test(row.code||"")||!Number.isFinite(Number(row.shares))||Number(row.shares)<=0||!hasDecimalPlaces(Number(row.shares),6)||(!row.code.startsWith("US:")&&!Number.isSafeInteger(Number(row.shares)))||
  !Number.isFinite(Number(row.avg_cost))||Number(row.avg_cost)>1000000||Number(row.shares)>1000000000||!hasDecimalPlaces(Number(row.avg_cost),4)||!(Number(row.avg_cost)>0)||!["auto","stock","etf","exempt"].includes(row.tax_category))return null;
  const validation=validateFinanceHoldingWrite("finance_holding_create",{request_id:"11111111-1111-4111-8111-111111111111",code:row.code,name:row.name||"",shares:Number(row.shares),avg_cost:Number(row.avg_cost),tax_category:row.tax_category,...(row.fee_schedule!==undefined?{fee_schedule:row.fee_schedule}:{})});
  if(!validation.ok)return null;

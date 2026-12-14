@@ -53,7 +53,9 @@ function fixtureREST(url,init){
 let edgeHandler;
 globalThis.Deno={env:{get:k=>k==='SUPABASE_URL'?'https://fixture.invalid':k==='SUPABASE_SERVICE_ROLE_KEY'?'local-service-fixture':undefined},serve:fn=>{edgeHandler=fn;}};
 const side=moduleURL(source('supabase/functions/lizhi-ai-workbench/side.ts'));
-await import(moduleURL(source('supabase/functions/lizhi-ai-workbench/index.ts').replace('import "jsr:@supabase/functions-js/edge-runtime.d.ts";','').replace('"./side.ts"',JSON.stringify(side))));
+const native=moduleURL(source('supabase/functions/lizhi-ai-workbench/native-timeline.mjs'));
+const cloud=moduleURL(source('supabase/functions/lizhi-ai-workbench/licut-cloud.mjs').replace('"./native-timeline.mjs"',JSON.stringify(native)));
+await import(moduleURL(source('supabase/functions/lizhi-ai-workbench/index.ts').replace('import "jsr:@supabase/functions-js/edge-runtime.d.ts";','').replace('"./side.ts"',JSON.stringify(side)).replace('"./licut-cloud.mjs"',JSON.stringify(cloud))));
 let legacyFailure=false;
 const photos=['list_projects','get_project','create_project','list_project_images','read_project_image','import_project_image','update_project_image'];
 globalThis.__aiwbLegacy=async req=>{const b=await req.json();if(legacyFailure)throw Error('legacy unavailable');return Response.json({jsonrpc:'2.0',id:b.id,result:b.method==='tools/list'?{tools:[...photos,'old_tool'].map(name=>({name,inputSchema:{type:'object'}}))}:{content:[{type:'text',text:'photo fixture'}]}});};
@@ -80,12 +82,12 @@ const ok=r=>{assert.notEqual(r?.isError,true,JSON.stringify(r));return r.structu
 const fail=(r,pattern)=>{assert.equal(r?.isError,true);assert.match(r.content[0].text,pattern);};
 async function web(part,token='fixture-owner-jwt',method='GET',body){const r=await edgeHandler(new Request('https://fixture.invalid/'+part,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})}));return {status:r.status,body:await r.json()};}
 
-test('discovery, initialize and complete dynamic catalogue preserve 17 workbench + 10 licut + 7 photo tools',async()=>{
+test('discovery, initialize and complete dynamic catalogue preserve 17 workbench + 13 licut + 7 photo tools',async()=>{
  assert.deepEqual((await rpc('server/discover')).result.supportedVersions,['2026-07-28']);
  assert.match((await rpc('initialize',{protocolVersion:'2025-03-26'})).result.instructions,/三角色/);
  const result=await rpc('tools/list');assert.ok(!result.error);const names=result.result.tools.map(t=>t.name);
- assert.equal(names.length,34);assert.equal(new Set(names).size,34);
- assert.equal(names.filter(n=>n.startsWith('aiwb_')).length,10);assert.equal(names.filter(n=>n.startsWith('side_')).length,7);assert.equal(names.filter(n=>n.startsWith('licut_')).length,10);
+ assert.equal(names.length,37);assert.equal(new Set(names).size,37);
+ assert.equal(names.filter(n=>n.startsWith('aiwb_')).length,10);assert.equal(names.filter(n=>n.startsWith('side_')).length,7);assert.equal(names.filter(n=>n.startsWith('licut_')).length,13);
  assert.ok(!names.includes('old_tool'));
 });
 test('missing and different Site identities cannot call Edge or photo tools',async()=>{

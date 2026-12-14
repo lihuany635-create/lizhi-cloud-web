@@ -2,7 +2,7 @@ import {createAutomaticMarketQuotes,canonicalSymbol} from "./automatic-us-quotes
 // Candidate: read-only market data. Never send account IDs, quantities, costs or credentials to the browser.
 import {CODE_RE as TW_CODE,QuoteError,fetchQuotes as fetchTaiwan} from "./quote-core.mjs";
 export const US_CODE=/^US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?$/;
-export const HOLDING_CODE=/^(?:[0-9]{4,6}[A-Z]?|US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?)$/;
+export const HOLDING_CODE=/^(?:[0-9]{4,6}[A-Z]?|HK:(?!0000)[0-9]{4}|US:[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?)$/;
 const EXCHANGES=new Set(["NASDAQ","NYSE","NYSE ARCA","NYSE AMERICAN","NYSE MKT","CBOE","BATS","CBOE BZX","IEX"]);
 const TTL=15*60_000,MAX_AGE=5*24*60*60_000,MAX_CACHE=160;
 export function normalizeMarketCodes(value,max=30){
