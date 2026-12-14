@@ -170,3 +170,95 @@ test("所有正式入口保留登入後的同站返回路徑；不接受外部�
  const v=html.match(/auth\.js\?v=(\d+)/)?.[1];
  assert.ok(v&&sw.includes('"auth.js?v='+v+'"'));
 });
+
+async function backupFunctions(openDb){
+ const vm=await import("node:vm");
+ const start=app.indexOf("function parseBackupRecords(");
+ const end=app.indexOf("let restoringBackup=",start);
+ assert.ok(start>=0&&end>start);
+ const sandbox={openDb};
+ vm.runInNewContext(app.slice(start,end),sandbox);
+ return sandbox;
+}
+const sampleNote=(id,title)=>({id,kind:"note",title});
+test("備份匯入預覽分開計數，拒絕或無變更不會寫入",async()=>{
+ const backup=await backupFunctions();
+ const current=[sampleNote("a","old"),sampleNote("b","same"),sampleNote("d","unrelated")];
+ const text=JSON.stringify({version:1,records:[sampleNote("a","new"),sampleNote("c","add"),{title:"same",kind:"note",id:"b"}]});
+ let writes=0, seen;
+ const read=async()=>current;
+ const apply=async plan=>{writes+=plan.writes.length};
+ const declined=await backup.processBackupSelection(text,{
+   read,apply,approve:async p=>{seen=[p.added,p.updated,p.unchanged];return false;}
+ });
+ assert.equal(declined.status,"cancelled");
+ assert.deepEqual(seen,[1,1,1]);
+ assert.equal(writes,0);
+ const unchanged=await backup.processBackupSelection(JSON.stringify({records:[sampleNote("b","same")]}),{
+   read,apply,approve:()=>{throw Error("no changes must not prompt");}
+ });
+ assert.equal(unchanged.status,"unchanged");
+ const approved=await backup.processBackupSelection(text,{
+   read,approve:()=>true,apply:async plan=>{
+     assert.equal(JSON.stringify(plan.writes.map(x=>x.id)),'["a","c"]');
+     await apply(plan);
+   }
+ });
+ assert.equal(approved.status,"applied");
+ assert.equal(writes,2);
+ for(const payload of [{version:2,records:[]},{records:[sampleNote("a","one"),sampleNote("a","two")]},{records:[{title:"bad"}]}]){
+   await assert.rejects(backup.processBackupSelection(JSON.stringify(payload),{
+      read:()=>{throw Error("must reject before database");},apply,approve:()=>true
+   }),/識別碼|備份/);
+ }
+ assert.equal(writes,2);
+});
+
+test("預覽後資料變動會整批中止，執行中失敗也不留部分寫入",async()=>{
+ let rows=new Map([["a",sampleNote("a","old")],["d",sampleNote("d","unrelated")]]);
+ let failOn=null,transactions=0,putCalls=0;
+ const openDb=async()=>({close(){},transaction(name,mode){
+   assert.equal(name,"records");assert.equal(mode,"readwrite");transactions++;
+   let abort=false;
+   const pending=new Map(rows);
+   const t={
+     abort(){abort=true;queueMicrotask(()=>t.onabort());},
+     objectStore(key){
+       assert.equal(key,"records");
+       return {
+         getAll(){
+           const req={result:[...rows.values()]};
+           queueMicrotask(()=>{
+             req.onsuccess();
+             if(!abort){rows=pending;t.oncomplete();}
+           });
+           return req;
+         },
+         put(row){
+           putCalls++;
+           if(row.id===failOn)throw Error("fake write failure");
+           pending.set(row.id,row);
+         }
+       };
+     }
+   };
+   return t;
+ }});
+ const b=await backupFunctions(openDb);
+ const records=[sampleNote("a","new"),sampleNote("b","add")];
+ let p=b.planBackupRestore(records,[...rows.values()]);
+ rows.set("a",sampleNote("a","changed by another tab"));
+ await assert.rejects(b.applyBackupRestore(p),/預覽後有變動/);
+ assert.equal(putCalls,0);
+ p=b.planBackupRestore(records,[...rows.values()]);
+ failOn="b";
+ await assert.rejects(b.applyBackupRestore(p),/fake write failure/);
+ assert.equal(rows.get("a").title,"changed by another tab");
+ assert.equal(rows.has("b"),false);
+ failOn=null;
+ await b.applyBackupRestore(p);
+ assert.equal(rows.get("a").title,"new");
+ assert.equal(rows.get("b").title,"add");
+ assert.equal(rows.get("d").title,"unrelated");
+ assert.equal(transactions,3);
+});
