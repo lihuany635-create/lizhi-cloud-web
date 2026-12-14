@@ -80,3 +80,39 @@ test("PORTAL-REFRESH-05 不在工作台面板時不發 API，回到面板後繼�
  editing=false;tick();await drain();assert.equal(requests,2);
  connected=false;tick();await drain();assert.equal(cleared,1);assert.equal(requests,2);
 });
+
+test("PORTAL-REFRESH-06 entry status uses browser evidence and static capability boundaries",async()=>{
+ const vm=await import("node:vm");
+ const start=app.indexOf("const NAV_ENTRY_HINTS");
+ const end=app.indexOf("function layout(content)",start);
+ assert.ok(start>=0 && end>start);
+ const labels=[{dataset:{navStatus:"phoneagent"}},{dataset:{navStatus:"imagegraph"}}];
+ let selector;
+ const navigator={onLine:true};
+ const sandbox={navigator,document:{querySelectorAll(s){selector=s;return labels;}}};
+ vm.runInNewContext(app.slice(start,end),sandbox);
+ const {navEntryStatus:status,renderNavEntryStatus:markup,refreshNavEntryStatuses:refresh}=sandbox;
+ assert.match(status("phoneagent",true),/唯讀.*狀態請進入查閱/);
+ assert.match(status("dualai",true),/需工作電腦連線/);
+ assert.match(status("hew3d",undefined),/本機編輯器.*須在頁面授權/);
+ assert.equal(status("imagegraph",true),"");
+ assert.equal(status("finance",false),"");
+ assert.match(status("imagegraph",false),/此瀏覽器離線/);
+ assert.doesNotMatch(status("phoneagent",true),/手機在線|裝置在線/);
+ assert.match(markup("imagegraph"),/data-nav-status="imagegraph" hidden/);
+ assert.equal(markup("finance"),"");
+ navigator.onLine=false;
+ refresh();
+ assert.equal(selector,".nav-list [data-nav-status]");
+ for(const label of labels) {
+   assert.match(label.textContent,/此瀏覽器離線/);
+   assert.equal(label.hidden,false);
+ }
+ navigator.onLine=true;
+ refresh();
+ assert.doesNotMatch(labels[0].textContent,/離線/);
+ assert.equal(labels[1].hidden,true);
+ assert.match(app,/addEventListener\("offline",refreshNavEntryStatuses\)/);
+ assert.match(app,/addEventListener\("online",refreshNavEntryStatuses\)/);
+ assert.match(read("workspace-ui.css"),/\[data-nav-status\]\[hidden\]\{display:none\}/);
+});

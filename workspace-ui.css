@@ -76,3 +76,5 @@
 /* 選單分組：日常／工作／動畫與製圖／系統 */
 .nav-group-title{margin:18px 4px 6px;font-size:13px;font-weight:700;letter-spacing:.08em;color:var(--cyan,#79c8d0)}
 .nav-group-title:first-child{margin-top:4px}
+
+.nav-link em[data-nav-status][hidden]{display:none}

@@ -59,7 +59,32 @@ const navGroups=[
 ];
 const navItems=navGroups.flatMap(([,items])=>items);
 function navDescription(route){return route==="knowledge"?"上傳檔案，Claude 幫你整理上架":route==="weave"?"全站狀態與 AI 處理紀錄":route==="finance"?"離線記帳與財務整理":route==="engineering"?"專業工程模組入口":route==="media"?"影片、音訊與已生成 Podcast":route==="chat"?"手機與電腦即時傳字":route==="study"?"畫布提問與教學模式":route==="english"?"七種英文題型與入門程度測驗（靜態體驗版）":route==="a4"?"固定格子、模板與 Word／PDF":route==="licut"?"手機剪片、轉場、字幕與匯出":route==="cad"?"CADCraft 原生繪圖引擎、本機 DXF 與版本":route==="imagegraph"?"雲端作品、畫布、素材與生成任務":route==="model3d"?"開啟 GLB／OBJ／FBX 模型，旋轉與剖切檢視":route==="hew3d"?"Hew 原生 3D 建模、需登入本人並明確允許 AI 操作":route==="animationflow"?"AI 三角色協作：待辦、勾選與待你批准":route==="dualai"?"和 Claude、Codex 群聊（電腦開著才會回覆）":route==="phoneagent"?"A22 雲端唯讀畫面與裝置狀態":route==="usage"?"已接入服務的觀測流量、事件及用量警示（非官方帳務）":route==="trash"?"復原已刪除內容":route==="uploads"?"最近回報、待上傳與失敗原因":route==="settings"?"備份與裝置資料":"返回收藏入口";}
-function layout(content){return `<div class="shell route-${state.route} ${state.sidebar?"drawer-open":""}"><header class="topbar"><a class="brand" href="#" data-route="home"><span class="brand-mark">立</span><span><b>立之雲端庫</b><small>${IS_CLOUD_SITE?"THIS LAPTOP CLOUD ARCHIVE":"LOCAL PRIVATE ARCHIVE"}</small></span></a><span class="local-pill">● ${IS_CLOUD_SITE?"21 集雲端同步":"本機資料庫"}</span><button class="button library-menu-button" data-action="toggle-menu">選擇收藏庫</button></header><button class="drawer-handle" data-action="toggle-menu" aria-label="${state.sidebar?"關閉收藏庫選單":"拉出收藏庫選單"}">${state.sidebar?"›":"‹"}</button><aside class="sidebar ${state.sidebar?"open":""}" aria-label="雲端庫入口"><div class="drawer-head"><div><div class="nav-title">LIBRARY MENU</div><h2>選擇收藏庫</h2></div><button class="drawer-close" data-action="toggle-menu" aria-label="關閉選單">×</button></div><nav class="nav-list">${navGroups.map(([group,items])=>`<div class="nav-group-title">${group}</div>${items.map(([route,icon,label])=>`<button class="nav-link ${state.route===route?"active":""}" data-route="${route}"><span>${icon}</span><b><small>${String(navItems.findIndex(item=>item[0]===route)+1).padStart(2,"0")}</small>${label}<em>${navDescription(route)}</em></b><i>進入 →</i></button>`).join("")}`).join("")}</nav><div class="side-note">KNOWLEDGE · FINANCE · ENGINEERING · MEDIA · CHAT · STUDY · A4 · VIDEO<br>${IS_CLOUD_SITE?"AVAILABLE ON EVERY DEVICE":"PRIVATE BY DESIGN"}</div></aside><main class="main">${content}</main></div>${renderModal()}`;}
+// These labels describe known entry requirements, not live device or service health.
+const NAV_ENTRY_HINTS = Object.freeze({
+  phoneagent: "此入口唯讀 · 手機狀態請進入查閱",
+  dualai: "需工作電腦連線 · 裝置狀態請進入查閱",
+  hew3d: "使用本機編輯器的 AI 操作前，須在頁面授權",
+  cad: "圖面保留本機 · 遠端連線狀態請進入查閱"
+});
+const NAV_NETWORK_ROUTES = new Set(["animationflow","dualai","phoneagent","imagegraph","study","chat","usage"]);
+function navEntryStatus(route,browserOnline){
+  const localOffline = browserOnline === false && NAV_NETWORK_ROUTES.has(route);
+  const hint = Object.hasOwn(NAV_ENTRY_HINTS,route) ? NAV_ENTRY_HINTS[route] : "";
+  return [localOffline ? "此瀏覽器離線，無法查閱遠端狀態" : "",hint].filter(Boolean).join(" · ");
+}
+function renderNavEntryStatus(route){
+  if(!Object.hasOwn(NAV_ENTRY_HINTS,route) && !NAV_NETWORK_ROUTES.has(route))return "";
+  const status=navEntryStatus(route,navigator.onLine);
+  return `<em data-nav-status="${route}"${status?"":" hidden"}>${status}</em>`;
+}
+function refreshNavEntryStatuses(){
+  for(const label of document.querySelectorAll(".nav-list [data-nav-status]")){
+    const status=navEntryStatus(label.dataset.navStatus,navigator.onLine);
+    label.textContent=status;
+    label.hidden=!status;
+  }
+}
+function layout(content){return `<div class="shell route-${state.route} ${state.sidebar?"drawer-open":""}"><header class="topbar"><a class="brand" href="#" data-route="home"><span class="brand-mark">立</span><span><b>立之雲端庫</b><small>${IS_CLOUD_SITE?"THIS LAPTOP CLOUD ARCHIVE":"LOCAL PRIVATE ARCHIVE"}</small></span></a><span class="local-pill">● ${IS_CLOUD_SITE?"21 集雲端同步":"本機資料庫"}</span><button class="button library-menu-button" data-action="toggle-menu">選擇收藏庫</button></header><button class="drawer-handle" data-action="toggle-menu" aria-label="${state.sidebar?"關閉收藏庫選單":"拉出收藏庫選單"}">${state.sidebar?"›":"‹"}</button><aside class="sidebar ${state.sidebar?"open":""}" aria-label="雲端庫入口"><div class="drawer-head"><div><div class="nav-title">LIBRARY MENU</div><h2>選擇收藏庫</h2></div><button class="drawer-close" data-action="toggle-menu" aria-label="關閉選單">×</button></div><nav class="nav-list">${navGroups.map(([group,items])=>`<div class="nav-group-title">${group}</div>${items.map(([route,icon,label])=>`<button class="nav-link ${state.route===route?"active":""}" data-route="${route}"><span>${icon}</span><b><small>${String(navItems.findIndex(item=>item[0]===route)+1).padStart(2,"0")}</small>${label}<em>${navDescription(route)}</em>${renderNavEntryStatus(route)}</b><i>進入 →</i></button>`).join("")}`).join("")}</nav><div class="side-note">KNOWLEDGE · FINANCE · ENGINEERING · MEDIA · CHAT · STUDY · A4 · VIDEO<br>${IS_CLOUD_SITE?"AVAILABLE ON EVERY DEVICE":"PRIVATE BY DESIGN"}</div></aside><main class="main">${content}</main></div>${renderModal()}`;}
 function head(eyebrow,title,description,actions=""){return `<div class="page-head"><div><div class="eyebrow">${eyebrow}</div><h1>${title}</h1><p>${description}</p></div><div class="actions">${actions}</div></div>`;}
 
 function renderPhoneAgent() {
@@ -183,6 +208,8 @@ async function boot(){
   initializeDelivery();
   installWorkspaceEvents();
   registerFeatureActivators();
+  window.addEventListener("offline",refreshNavEntryStatuses);
+  window.addEventListener("online",refreshNavEntryStatuses);
   if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").then(watchPortalUpdates).catch(()=>{});
   seed().then(()=>window.LizhiSync?.sync?.()).then(loadCloudMedia).then(refresh).catch(error=>{app.innerHTML=`<div class="empty">無法開啟資料庫：${escapeHtml(error.message)}</div>`;});
 }

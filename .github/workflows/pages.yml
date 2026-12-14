@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -278,8 +279,30 @@ jobs:
           echo "Pages payload: $(du -sh _site | cut -f1), $(find _site -type f | wc -l) files"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
+        id: pages-upload
         with:
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: _site
+      - name: Wait for this attempt's Pages artifact to be listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.pages-upload.outputs.artifact_id }}
+          ARTIFACT_NAME: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          for try in {1..8}; do
+            if matches=$(gh api --method GET                 "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts"                 -f name="$ARTIFACT_NAME"                 --jq '.artifacts[] | select(.expired == false) | .id'); then
+              if [[ "$matches" == "$ARTIFACT_ID" ]]; then
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo "::error::This attempt's Pages artifact was not listed uniquely."
+          exit 1
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
