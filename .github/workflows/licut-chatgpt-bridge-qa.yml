@@ -8,6 +8,7 @@ on:
       - 'tests/licut-chatgpt-bridge.test.mjs'
       - 'tests/licut-cloud.test.mjs'
       - 'supabase/functions/lizhi-ai-workbench/licut-cloud.mjs'
+      - 'supabase/functions/lizhi-ai-workbench/native-timeline.mjs'
       - 'supabase/migrations/*_lizhi_licut_cloud_versions.sql'
       - '.github/workflows/licut-chatgpt-bridge-qa.yml'
   workflow_dispatch:

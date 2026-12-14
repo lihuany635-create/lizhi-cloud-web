@@ -180,7 +180,7 @@ const CLOUD_UUID = {type:"string", format:"uuid"};
 const CLOUD_META = "id,parent_id,source_rev,label,receipts,created_at";
 const CLOUD_TABLE = "lizhi_licut_cloud_versions";
 TOOLS.push(
-  licutTool("licut_cloud_edit", "直接在雲端改字幕、調整片段進出點或順序，另存成唯讀版本。立剪不用開啟，不改原專案或上傳原片；初次從已同步 source_rev 建立，後續指定 parent_version。request_id 用 UUID，重試用同一個。", {
+  licutTool("licut_cloud_edit", "直接使用立剪的 47 項時間軸操作在雲端剪輯，另存成唯讀版本。立剪不用開啟，不改原專案或上傳原片；初次從已同步 source_rev 建立，後續指定 parent_version。request_id 用 UUID，重試用同一個。", {
     request_id:CLOUD_UUID, source_rev:{type:"integer",minimum:0}, parent_version:CLOUD_UUID, dry_run:{type:"boolean",description:"只預檢，不儲存。"},
     label:{type:"string",minLength:1,maxLength:100},
     ops:{type:"array",minItems:1,maxItems:30,items:{type:"object",properties:{op:{type:"string",enum:[...CLOUD_OPS]},args:{type:"object"}},required:["op","args"],additionalProperties:false}}
@@ -245,7 +245,7 @@ async function runLicutTool(name: string, a: Record<string, unknown>, owner: str
     case "licut_capabilities": {
       let cloudReady=false;
       try { await db(CLOUD_TABLE+"?"+cloudRows+"&select=id&limit=1"); cloudReady=true; } catch { /* Legacy capabilities remain available. */ }
-      return {editing_ops:LICUT_OPS,edit_count:LICUT_OPS.length,remote_actions:LICUT_ACTIONS, cloud_editing:{ops:CLOUD_OPS,tools:["licut_cloud_edit","licut_cloud_list","licut_cloud_version"],requires_open_editor:false,storage_ready:cloudReady,video_export:false,compatible_client:"licut_edit: label=雲端:<request UUID> 標籤；從原稿開始須指定 expected_rev。續作 label=雲端:<request UUID>:<parent UUID> 標籤、不傳 expected_rev。用 雲端預檢: 可不儲存。"},
+      return {editing_ops:LICUT_OPS,edit_count:LICUT_OPS.length,remote_actions:LICUT_ACTIONS, cloud_editing:{ops:CLOUD_OPS,tools:["licut_cloud_edit","licut_cloud_list","licut_cloud_version"],requires_open_editor:false,storage_ready:cloudReady,video_export:false,edit_count:CLOUD_OPS.length, media_files:"未上傳的媒體仍不可遠端預覽或轉檔；素材檔本身不包含在版本內。",compatible_client:"licut_edit: label=雲端:<request UUID> 標籤；從原稿開始須指定 expected_rev。續作 label=雲端:<request UUID>:<parent UUID> 標籤、不傳 expected_rev。用 雲端預檢: 可不儲存。"},
         storage:"原始影片仍在裝置本機；ChatGPT 只讀摘要與已同步縮圖。",
         limitations:["新增本機影片、麥克風錄音與 .cube 選檔需要裝置授權","匯出 UI 可遠端操作，但 WebCodecs/檔案儲存的裝置權限可能要求手動確認，不能以按鈕已點表示影片已存檔","編碼與解析度受裝置 WebCodecs/MediaRecorder 限制","只在立剪開啟且本人登入後才接收命令"]};
     }
@@ -666,4 +666,5 @@ async function handler(req: Request): Promise<Response> {
 }
 
 Deno.serve(handler);
+
 

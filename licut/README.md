@@ -172,9 +172,9 @@
 
 - 用 `licut_status` 查最近已同步的原稿修訂版，確認是想要的專案。
 - 用 `licut_cloud_edit` 和該 `source_rev` 直接在雲端另存版本；每次請求使用 UUID，同一筆重試須沿用同一個 UUID。
-- 支援新增／修改／刪除字幕、修剪片段進出點、改變主軌順序。修剪與排序不會連帶挪動其他軌的時間。
+- 同一套原生引擎的全部 47 項時間軸操作可在雲端執行，包括遮罩轉場、調色、關鍵影格、混音、配樂及多字幕軌。
 - 用 `licut_cloud_list` 或 `licut_cloud_version` 確認儲存結果。要以其中一版繼續，傳 `parent_version`，不要再傳 `source_rev`。
 - 雲端版本不進裝置指令佇列，不覆蓋立剪原稿，不上傳原始影片。`import_file` 可保存為 JSON，再用原立剪介面的「匯入專案包或專案檔」匯入；匯入前會備份當前本機專案，媒體仍須由原裝置或素材包提供。
 - 播放預覽、語音對齊及影片渲染仍是既有裝置流程。僅存在手機且尚未同步的編輯資料不在雲端可用範圍。
 
-若 ChatGPT 還沒載入新版工具，現有 `licut_edit` 可用 `label: 雲端:<request UUID> 標籤` 與 `expected_rev` 另存；續作改用 `雲端:<request UUID>:<parent UUID> 標籤`，不傳 `expected_rev`。把 `雲端:` 換成 `雲端預檢:` 可驗證而不儲存。
+舊 ChatGPT 工具清單仍可用 `licut_edit`：`label: 雲端:<request UUID> 標籤` + `expected_rev`；續作 `雲端:<request UUID>:<parent UUID> 標籤`，不傳 `expected_rev`。用 `雲端預檢:` 則不儲存。
