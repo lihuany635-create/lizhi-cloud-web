@@ -63,7 +63,10 @@ function renderWorkspace() {
         if(state.route === route) render();
       }).catch(error => {
         delete panel.dataset.loading;
-        panel.innerHTML = `<div class="empty">這個功能載入失敗：${escapeHtml(error.message)}。請檢查網路後重新整理，其他功能不受影響。</div>`;
+        panel.innerHTML = `<div class="empty" role="status">這個功能載入失敗：${escapeHtml(error.message)}。其他功能不受影響。 <button type="button" class="button" data-retry-feature>重試此功能</button></div>`;
+        panel.querySelector('[data-retry-feature]').addEventListener('click', () => {
+          if(state.route === route) render();
+        });
       });
     }
     return;
@@ -109,7 +112,7 @@ function renderWorkspace() {
   }
   if(state.route === 'animationflow' && !panel.dataset.productionMounted) {
     panel.dataset.productionMounted = 'loading';
-    import('./production/ai-workbench.js?v=3').then(module => {
+    import('./production/ai-workbench.js?v=4').then(module => {
       const host = panel.querySelector('#production-root');
       if(!host) throw new Error('AI 工作台容器不存在');
       module.mount(host); panel.dataset.productionMounted = 'ready';

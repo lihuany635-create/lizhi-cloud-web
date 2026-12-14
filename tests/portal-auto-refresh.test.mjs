@@ -55,3 +55,28 @@ test("PORTAL-REFRESH-04 workbench poll does not re-render unchanged content",()=
  assert.match(workbench,/void load\(\{quiet:true\}\)/);
  assert.match(workbench,/seq !== loadSequence \|\| state\.tab !== 'side'/);
 });
+
+test("PORTAL-REFRESH-05 不在工作台面板時不發 API，回到面板後繼續",async()=>{
+ const vm=await import("node:vm");
+ let hidden=false, connected=true, tick, requests=0, cleared=0, editing=false;
+ const rootElement={addEventListener(){},contains:()=>editing};
+ const host={get isConnected(){return connected;},closest(selector){assert.equal(selector,"[hidden]");return hidden?{}:null;},replaceChildren(){},append(){}};
+ const document={
+   visibilityState:"visible",activeElement:{matches:()=>true},
+   createElement:tag=>tag==="div"?rootElement:{}
+ };
+ const sandbox={host,document,
+   window:{LizhiAuth:{client:{auth:{getSession:async()=>({data:{session:{access_token:"unit-test-only"}}})}}}},
+   fetch:async()=>{requests++;return {ok:true,json:async()=>({projects:[],tasks:[],events:[],notices:[]})};},
+   setInterval(fn,ms){assert.equal(ms,60000);tick=fn;return 7;},
+   clearInterval(id){assert.equal(id,7);cleared++;}
+ };
+ vm.runInNewContext(workbench.replace("export function mount","function mount")+"\nmount(host);",sandbox);
+ const drain=()=>new Promise(resolve=>setImmediate(resolve));
+ await drain();assert.equal(requests,1);
+ hidden=true;tick();await drain();assert.equal(requests,1);
+ hidden=false;document.visibilityState="hidden";tick();await drain();assert.equal(requests,1);
+ document.visibilityState="visible";editing=true;tick();await drain();assert.equal(requests,1);
+ editing=false;tick();await drain();assert.equal(requests,2);
+ connected=false;tick();await drain();assert.equal(cleared,1);assert.equal(requests,2);
+});

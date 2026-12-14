@@ -218,7 +218,7 @@ export function mount(host) {
     if (!host.isConnected) { clearInterval(timer); return; }
     const focused = root.contains(document.activeElement) &&
       document.activeElement.matches('textarea,select,input:not([type="checkbox"]):not([type="radio"])');
-    if (document.visibilityState === 'visible' && !state.newKey && !focused)
+    if (document.visibilityState === 'visible' && !host.closest('[hidden]') && !state.newKey && !focused)
       void load({quiet:true});
   }, 60000);
 }

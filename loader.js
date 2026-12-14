@@ -226,16 +226,42 @@
   const ROUTE_GROUP={finance:"finance",knowledge:"knowledge",library:"knowledge",engineering:"engineering",weave:"weave",phoneagent:"phoneagent",cad:"cad"};
   const pending=new Map();
   const ready=new Set();
+  const loadedScripts=new Set();
+  const runningScripts=new Map();
+  const preloads=new Map();
   const activators={};
-  function loadScripts(list){
-    // async=false 讓動態加入的 script 依加入順序執行，同時可平行下載。
-    return Promise.all(list.map(src=>new Promise((resolve,reject)=>{
+  const PRELOAD_LOOKAHEAD=6;
+  function preloadScript(src){
+    if(loadedScripts.has(src)||runningScripts.has(src)||preloads.has(src))return;
+    const hint=document.createElement("link");
+    if(!hint.relList?.supports?.("preload"))return;
+    hint.rel="preload";hint.as="script";hint.href=src;
+    preloads.set(src,hint);
+    document.head.append(hint);
+  }
+  function loadScript(src){
+    if(loadedScripts.has(src))return Promise.resolve();
+    if(runningScripts.has(src))return runningScripts.get(src);
+    const p=new Promise((resolve,reject)=>{
       const el=document.createElement("script");
       el.src=src;el.async=false;
-      el.onload=resolve;
-      el.onerror=()=>reject(new Error("載入失敗："+src));
+      function finish(){
+        preloads.get(src)?.remove();
+        preloads.delete(src);
+      }
+      el.onload=()=>{finish();loadedScripts.add(src);resolve();};
+      el.onerror=()=>{finish();el.remove();reject(new Error("載入失敗："+src));};
       document.head.append(el);
-    })));
+    }).finally(()=>runningScripts.delete(src));
+    runningScripts.set(src,p);
+    return p;
+  }
+  async function loadScripts(list){
+    for(let i=0;i<list.length;i++){
+      // 先平行抓後續檔案，但前置失敗時不得執行依賴它的程式。
+      for(let j=i+1;j<Math.min(list.length,i+1+PRELOAD_LOOKAHEAD);j++)preloadScript(list[j]);
+      await loadScript(list[i]);
+    }
   }
   function ensure(group){
     if(!GROUPS[group])return Promise.resolve();

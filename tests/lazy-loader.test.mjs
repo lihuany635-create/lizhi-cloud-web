@@ -68,3 +68,44 @@ test("離線快取清單的版本號與實際載入的版本號一致", () => {
   }
   assert.deepEqual(mismatched, []);
 });
+
+function exerciseLoader(failOnce) {
+  const executed = [], requested = [], hints = [];
+  const sandbox = {window:{}, document:{
+    createElement(tag) {
+      return {tag, remove(){}, ...(tag==="link"?{relList:{supports:type=>type==="preload"}}:{})};
+    },
+    head:{append(el){
+      if(el.tag==="link"){hints.push(el.href);return;}
+      requested.push(el.src);
+      queueMicrotask(()=>{
+        if (el.src.includes(failOnce) && requested.filter(src=>src===el.src).length===1) el.onerror();
+        else { executed.push(el.src); el.onload(); }
+      });
+    }}
+  }};
+  vm.runInNewContext(read("loader.js"),sandbox);
+  return {loader:sandbox.window.LizhiLoader,executed,requested,hints};
+}
+
+test("失敗的依賴先重試，不執行後續程式且不重載已成功的程式", async () => {
+  const {loader,requested,executed,hints}=exerciseLoader("knowledge-serializer.js");
+  const {groups}=loaderGroups();
+  let activations=0;
+  loader.register("knowledge",()=>{activations++;});
+  const initial=loader.ensure("knowledge");
+  assert.equal(initial,loader.ensure("knowledge"));
+  await assert.rejects(initial,/knowledge-serializer/);
+  assert.equal(loader.isReady("knowledge"),false);
+  assert.equal(activations,0);
+  assert.deepEqual(requested,groups.knowledge.slice(0,2));
+  assert.deepEqual(executed,groups.knowledge.slice(0,1));
+  assert.ok(hints.includes(groups.knowledge[1]));
+  await loader.ensure("knowledge");
+  await loader.ensure("knowledge");
+  assert.deepEqual(executed,groups.knowledge);
+  assert.equal(requested.filter(src=>src===groups.knowledge[0]).length,1);
+  assert.equal(requested.filter(src=>src===groups.knowledge[1]).length,2);
+  assert.equal(activations,1);
+  assert.equal(loader.isReady("knowledge"),true);
+});
