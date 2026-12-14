@@ -14,8 +14,8 @@ const quote=parseYahooChart("HK:0076",chart(stock),now),fxBody=chart({symbol:"HK
 const fx=parseYahooChart("HKD/TWD",fxBody,now);
 const row={code:"0076.HK",shares:40000,avgCost:0.21,taxCategory:"auto"};
 test("HK aliases retain leading zero and do not confuse a Taiwan code",()=>{
- for(const s of ["0076.HK","00076.hk","HK:0076","hk:76"]) {
-  assert.equal(canonicalSymbol(s),"HK:0076"); assert.equal(browser.validateHolding({...row,code:s}).code,"HK:0076");
+ for(const s of ["0076.HK","00076.hk","HK:0076","hk:76","HK0076"]) {
+  assert.equal(canonicalSymbol(s),"HK:0076"); if(s!=="HK0076")assert.equal(browser.validateHolding({...row,code:s}).code,"HK:0076");
  }
  for(const s of ["HK:80076","0000.HK","HK:0000","HK:foo","0076.HK?x"]) {
   assert.equal(canonicalSymbol(s),null);assert.throws(()=>browser.validateHolding({...row,code:s}));

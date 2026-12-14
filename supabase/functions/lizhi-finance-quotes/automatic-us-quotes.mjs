@@ -9,6 +9,8 @@ const MAX_AGE=5*86400000,TTL=60000,MAX_BODY=262144;
 export function canonicalSymbol(value){
  if(typeof value!=='string'||value.length>20)return null;
  let code=value.trim().toUpperCase();
+ // Explicit HKdddd also works with older ChatGPT connector catalog schemas.
+ if(/^HK[0-9]{4}$/.test(code))code="HK:"+code.slice(2);
  const m=/^(?:HK:(0?\d{1,4})|(0?\d{1,4})\.HK)$/.exec(code);
  if(m){const n=Number(m[1]??m[2]);return n>0&&n<10000?"HK:"+String(n).padStart(4,"0"):null;}
  if(/^[A-Z][A-Z0-9]{0,5}(?:[.-][A-Z0-9]{1,2})?$/.test(code))code='US:'+code;
