@@ -79,6 +79,13 @@ test("full MCP: owner-only, stale revision, separate versions, idempotent retry,
     const args={request_id:id,label:"fixture",source_rev:57,ops};
     assert.equal((await call("licut_cloud_edit",{...args,source_rev:58})).isError,true);
     assert.equal(versions.size,0);
+    const preview=(await call("licut_edit",{expected_rev:57,label:"雲端預檢:"+id+" 預檢",ops})).structuredContent;
+    assert.equal(preview.state,"preview"); assert.equal(preview.saved,false); assert.equal(versions.size,0);
+    assert.equal((await call("licut_edit",{label:"雲端:格式不符",expected_rev:57,ops})).isError,true);
+    assert.equal((await call("licut_edit",{label:"雲端:"+id+" 直連",expected_rev:57,ops})).structuredContent.state,"saved");
+    assert.equal((await call("licut_edit",{label:"雲端:"+id+" 直連",expected_rev:57,ops})).structuredContent.replayed,true);
+    versions.clear();
+
     const got=(await call("licut_cloud_edit",args)).structuredContent;
     assert.equal(got.state,"saved"); assert.equal(got.read_back_verified,true); assert.equal(got.device_required,false); assert.equal(got.original_changed,false);
     assert.equal((await call("licut_cloud_edit",args)).structuredContent.replayed,true);
