@@ -37,7 +37,7 @@ test("ChatGPT exposes every existing remote-compatible engine edit operation", (
 
 test("MCP tool list, owner binding, and async result polling are wired", () => {
   const names = [...edge.matchAll(/licutTool\("(licut_[a-z_]+)"/g)].map(m=>m[1]);
-  assert.equal(names.length,10);
+  assert.equal(names.length,13);
   assert.ok(names.includes("licut_edit"));
   assert.ok(names.includes("licut_transport"));
   assert.ok(names.includes("licut_preview_media"));

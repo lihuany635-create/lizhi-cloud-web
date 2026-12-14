@@ -7,6 +7,7 @@
 //  POST /archive 本人封存／還原專案
 //  POST /agent-mcp  其他 AI（Codex、Gemini…）用 lza_ 金鑰連線，只開放「其他 AI 紀錄」工具
 //  GET  /side       網頁：其他 AI 紀錄；GET /agent-keys、POST /agent-key、/agent-key-revoke、/side-delete
+import { applyCloudEdits, CLOUD_OPS, stableJSON } from "./licut-cloud.mjs";
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { SIDE_INSTRUCTIONS, SIDE_TOOLS, SideFail, checkAgentKey, createAgentKey, listAgentKeys, revokeAgentKey, runSideTool, sideData } from "./side.ts";
 
@@ -174,6 +175,20 @@ const LICUT_TOOLS = [
   }, [], true)
 ];
 TOOLS.push(...LICUT_TOOLS);
+// These paths are server-side; legacy device operations retain their own tools.
+const CLOUD_UUID = {type:"string", format:"uuid"};
+const CLOUD_META = "id,parent_id,source_rev,label,receipts,created_at";
+const CLOUD_TABLE = "lizhi_licut_cloud_versions";
+TOOLS.push(
+  licutTool("licut_cloud_edit", "直接在雲端改字幕、調整片段進出點或順序，另存成唯讀版本。立剪不用開啟，不改原專案或上傳原片；初次從已同步 source_rev 建立，後續指定 parent_version。request_id 用 UUID，重試用同一個。", {
+    request_id:CLOUD_UUID, source_rev:{type:"integer",minimum:0}, parent_version:CLOUD_UUID,
+    label:{type:"string",minLength:1,maxLength:100},
+    ops:{type:"array",minItems:1,maxItems:30,items:{type:"object",properties:{op:{type:"string",enum:[...CLOUD_OPS]},args:{type:"object"}},required:["op","args"],additionalProperties:false}}
+  }, ["request_id","label","ops"], false),
+  licutTool("licut_cloud_list", "查本人的雲端剪輯成品版本（不需要裝置）。", {limit:{type:"integer",minimum:1,maximum:30}}),
+  licutTool("licut_cloud_version", "讀取一個立剪雲端版本與時間軸。import_file 可另存 JSON 後在立剪匯入；不包含實體影音素材。", { version_id:CLOUD_UUID }, ["version_id"])
+);
+
 
 async function runLicutTool(name: string, a: Record<string, unknown>, owner: string): Promise<unknown> {
   const table = "lizhi_licut_";
@@ -194,6 +209,11 @@ async function runLicutTool(name: string, a: Record<string, unknown>, owner: str
     if (pending.length >= 20) throw new Fail("仍有太多待執行命令；請先檢查佇列或打開立剪。",409);
     const cmd = await insert(table+"commands", {user_id:owner,label,ops});
     return {id:cmd.id,status:cmd.status,submitted_rev:p.rev,queue:"pending",note:"已寫入本人佇列；必須由登入中的立剪接收執行，再以 licut_command_status 查驗。"};
+  };
+  const cloudRows = "user_id=eq."+q(owner);
+  const getVersion = async (version: string, columns = CLOUD_META+",project") => {
+    if (!UUID.test(version)) throw new Fail("版本 ID 格式錯誤");
+    return (await db(CLOUD_TABLE+"?"+cloudRows+"&id=eq."+q(version)+"&select="+columns))[0];
   };
   switch (name) {
     case "licut_status": {
@@ -222,10 +242,13 @@ async function runLicutTool(name: string, a: Record<string, unknown>, owner: str
       if (!m) throw new Fail("此素材沒有可用的同步圖片",404);
       return {_licutImage:{mimeType:"image/"+m[1],data:m[2]},media_id:rows[0].media_id,name:rows[0].name,kind,duration:rows[0].duration};
     }
-    case "licut_capabilities":
-      return {editing_ops:LICUT_OPS,edit_count:LICUT_OPS.length,remote_actions:LICUT_ACTIONS,
+    case "licut_capabilities": {
+      let cloudReady=false;
+      try { await db(CLOUD_TABLE+"?"+cloudRows+"&select=id&limit=1"); cloudReady=true; } catch { /* Legacy capabilities remain available. */ }
+      return {editing_ops:LICUT_OPS,edit_count:LICUT_OPS.length,remote_actions:LICUT_ACTIONS, cloud_editing:{ops:CLOUD_OPS,tools:["licut_cloud_edit","licut_cloud_list","licut_cloud_version"],requires_open_editor:false,storage_ready:cloudReady,video_export:false},
         storage:"原始影片仍在裝置本機；ChatGPT 只讀摘要與已同步縮圖。",
         limitations:["新增本機影片、麥克風錄音與 .cube 選檔需要裝置授權","匯出 UI 可遠端操作，但 WebCodecs/檔案儲存的裝置權限可能要求手動確認，不能以按鈕已點表示影片已存檔","編碼與解析度受裝置 WebCodecs/MediaRecorder 限制","只在立剪開啟且本人登入後才接收命令"]};
+    }
     case "licut_edit": {
       const raw=a.ops;
       if (!Array.isArray(raw)||raw.length<1||raw.length>200) throw new Fail("ops 必須是1至200項");
@@ -237,6 +260,58 @@ async function runLicutTool(name: string, a: Record<string, unknown>, owner: str
         return {op:String(v.op),args:v.args??{}};
       });
       return await queue(str(a.label,"label",100),ops,a.expected_rev);
+    }
+    case "licut_cloud_edit": {
+      const request = str(a.request_id,"request_id",36).toLowerCase();
+      if (!UUID.test(request)) throw new Fail("request_id 必須是 UUID");
+      const label = str(a.label,"label",100);
+      const parent = a.parent_version===undefined ? null : str(a.parent_version,"parent_version",36).toLowerCase();
+      if (parent && !UUID.test(parent)) throw new Fail("parent_version 必須是 UUID");
+      const rev = a.source_rev;
+      if (parent ? rev!==undefined : typeof rev!=="number"||!Number.isSafeInteger(rev)||rev<0)
+        throw new Fail("只能指定 parent_version 或經 licut_status 查到的 source_rev");
+      if (!Array.isArray(a.ops)||a.ops.length<1||a.ops.length>30||JSON.stringify(a.ops).length>30000)
+        throw new Fail("ops 必須是 1 至 30 項且總長不超過 30000 字");
+      const hash = await digest(stableJSON({label,parent,rev:rev??null,ops:a.ops}));
+      const response = (row:any, replayed:boolean) => {
+        const {request_hash,...meta}=row;
+        if (request_hash!==hash) throw new Fail("此 request_id 已用於其他內容，請勿重複使用。",409);
+        return {...meta,state:"saved",read_back_verified:true,replayed,device_required:false,original_changed:false,media_uploaded:false,video_rendered:false};
+      };
+      const receiptCols=CLOUD_META+",request_hash";
+      const prior = await getVersion(request,receiptCols);
+      if (prior) return response(prior,true);
+      const src = parent ? await getVersion(parent) : await getProject();
+      if (!src) throw new Fail("找不到本人的上個雲端版本",404);
+      if (!parent && Number(src.rev)!==rev) throw new Fail("同步原稿版本已變更；先查 licut_status。",409);
+      let edited;
+      try { edited=applyCloudEdits(src.project,a.ops,request); }
+      catch(e) { throw new Fail((e as Error).message); }
+      if (new TextEncoder().encode(JSON.stringify(edited.project)).length>1000000) throw new Fail("專案版本太大",413);
+      await db(CLOUD_TABLE+"?on_conflict=user_id,id",{
+        method:"POST",headers:{Prefer:"resolution=ignore-duplicates,return=minimal"},
+        body:JSON.stringify({user_id:owner,id:request,parent_id:parent,source_rev:parent?src.source_rev:src.rev,
+          label,request_hash:hash,project:edited.project,receipts:edited.receipts})
+      });
+      // Verify the persistent version, including its project payload, before reporting success.
+      const verified = await getVersion(request,receiptCols+",project");
+      if (!verified) throw new Fail("尚無法讀回版本；請以同一 request_id 重試。",503);
+      if (verified.request_hash!==hash) throw new Fail("此 request_id 已用於其他內容。",409);
+      const {project,...meta}=verified;
+      if (stableJSON(project)!==stableJSON(edited.project)) throw new Fail("讀回時間軸與儲存內容不符",503);
+      return response(meta,false);
+    }
+    case "licut_cloud_list": {
+      const n=a.limit===undefined?10:a.limit;
+      if (typeof n!=="number"||!Number.isSafeInteger(n)||n<1||n>30) throw new Fail("limit 必須介於1至30");
+      const versions=await db(CLOUD_TABLE+"?"+cloudRows+"&select="+CLOUD_META+"&order=created_at.desc,id.desc&limit="+n);
+      return {versions,device_required:false};
+    }
+    case "licut_cloud_version": {
+      const row=await getVersion(str(a.version_id,"version_id",36).toLowerCase());
+      if (!row) throw new Fail("找不到本人的雲端版本",404);
+      const {project,...meta}=row;
+      return {...meta, import_file:{app:"licut",project}, media_included:false};
     }
     case "licut_transport": {
       const action=oneOf(a.action,LICUT_ACTIONS,"action");
@@ -578,3 +653,4 @@ async function handler(req: Request): Promise<Response> {
 }
 
 Deno.serve(handler);
+

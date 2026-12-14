@@ -6,6 +6,9 @@ on:
       - 'licut/index.html'
       - 'supabase/functions/lizhi-ai-workbench/index.ts'
       - 'tests/licut-chatgpt-bridge.test.mjs'
+      - 'tests/licut-cloud.test.mjs'
+      - 'supabase/functions/lizhi-ai-workbench/licut-cloud.mjs'
+      - 'supabase/migrations/*_lizhi_licut_cloud_versions.sql'
       - '.github/workflows/licut-chatgpt-bridge-qa.yml'
   workflow_dispatch:
 
@@ -20,8 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Verify all 47 editing operations and compiled client syntax
-        run: node --test tests/licut-chatgpt-bridge.test.mjs
+      - name: Verify 47 device operations and cloud edits
+        run: node --test tests/licut-chatgpt-bridge.test.mjs tests/licut-cloud.test.mjs
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
